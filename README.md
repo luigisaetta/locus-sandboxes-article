@@ -68,7 +68,17 @@ of `60` supported by this script output:
 Sum calculated inside the sandbox: 60
 ```
 
-For streamed agent events, send the same request to `/stream` with `curl -N`.
+To receive agent events as a Server-Sent Events stream, call `/stream`:
+
+```bash
+curl -sS -N http://127.0.0.1:8000/stream \
+  -H 'Content-Type: application/json' \
+  -H 'Accept: text/event-stream' \
+  -d '{"prompt":"Analyze /workspace/numbers.txt in the sandbox and calculate the sum of the numbers it contains. Report the values you read and include the Python execution output as evidence."}'
+```
+
+`-N` disables curl's output buffering so events appear as they arrive. Each
+event is a `data:` line containing JSON; the stream ends with `data: [DONE]`.
 
 The model uses Locus `OCIResponsesModel` explicitly with `store=False`.
 It chooses calls to `create_sandbox`, `upload_file`, `read_file`,
