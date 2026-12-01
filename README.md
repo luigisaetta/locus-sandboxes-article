@@ -44,7 +44,8 @@ curl -sS http://127.0.0.1:8000/invoke \
 ```
 
 The response contains the agent's `message`, `success`, `stop_reason`, and
-execution statistics. The expected script output is
+execution statistics. `duration_ms` is rounded to a whole number of
+milliseconds (for example, `123.6` becomes `124`). The expected script output is
 `Sum calculated inside the sandbox: 60`.
 
 For streamed agent events, send the same request to `/stream` with `curl -N`.
@@ -64,3 +65,23 @@ Optionally add `LOCUS_SERVER_API_KEY` to `.env`; Locus then requires
 API references: [OCI models](https://locusagents.ai/how-to/oci-models/),
 [sandbox backend](https://locusagents.ai/harness/oci-sandbox/),
 [AgentServer](https://locusagents.ai/concepts/server/).
+
+## Code structure
+
+- `example01.py`: the direct SDK walkthrough, with an explicit `main()` entry point.
+- `sandbox_tools.py`: `SandboxSession` owns the sandbox state and implements the
+  five operations. Its `tools()` method exposes these methods to Locus.
+- `example02.py`: configuration, agent orchestration, and HTTP server setup.
+  `SYSTEM_PROMPT` defines the agent's task; `round_invocation_duration()` formats
+  the `/invoke` response without buffering event streams.
+- `test_examples.py`: offline tests with scripted model responses and a mocked
+  OCI backend. They exercise the real Locus tool loop and HTTP routes.
+
+Functions use Google-style docstrings. Importing the examples does not start
+the server or create cloud resources.
+
+Run the tests without invoking OCI:
+
+```bash
+python -m unittest -v test_examples
+```
