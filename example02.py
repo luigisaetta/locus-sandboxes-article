@@ -178,7 +178,7 @@ def main() -> None:
     """Validate configuration and start the local HTTP demo server."""
     print(
         "\n╭──────────────────────────────────────────────────────╮\n"
-        "│           LOCUS · SANDBOX ANALYSIS AGENT              │\n"
+        "│           LOCUS · SANDBOX ANALYSIS AGENT             │\n"
         "│            OCI Responses · HTTP Server               │\n"
         "╰──────────────────────────────────────────────────────╯\n",
         flush=True,
