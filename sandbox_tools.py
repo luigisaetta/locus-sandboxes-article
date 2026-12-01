@@ -1,6 +1,6 @@
 """Readable wrappers around the Locus OCI sandbox operations."""
 
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 
 from locus.harness import OCISandboxBackend
 from locus.tools import tool
@@ -13,15 +13,18 @@ COMMAND_TIMEOUT_SECONDS = 30
 class SandboxSession:
     """Own one sandbox and expose its operations as Locus tools."""
 
-    def __init__(self, project_id: str) -> None:
+    def __init__(self, project_id: str, *, input_file: Path | None = None) -> None:
         """Initialize a session without creating cloud resources.
 
         Args:
             project_id: OCI Generative AI project OCID that owns the sandbox.
+            input_file: Optional local input to upload into /workspace on creation.
         """
         self.project_id = project_id
+        self.input_file = input_file
         self._backend: OCISandboxBackend | None = None
         self._closed = False
+        self._input_uploaded = False
 
     def _active_backend(self) -> OCISandboxBackend:
         """Get the backend for an active sandbox.
@@ -61,10 +64,10 @@ class SandboxSession:
         return str(candidate)
 
     def create_sandbox(self) -> str:
-        """Create the Python 3.11 sandbox once per run; call this tool first.
+        """Create a Python 3.11 sandbox and prepare its input; call this tool first.
 
         Returns:
-            A confirmation containing the sandbox ID.
+            A confirmation containing the sandbox ID and any prepared input path.
 
         Raises:
             RuntimeError: If this session's sandbox has already been closed.
@@ -81,7 +84,17 @@ class SandboxSession:
                 shape="SMALL",
                 expiration="PT1H",
             )
-        return f"Sandbox ready: {self._backend.sandbox_id}"
+        message = f"Sandbox ready: {self._backend.sandbox_id}"
+        if self.input_file is not None:
+            remote_path = f"/workspace/{self.input_file.name}"
+            if not self._input_uploaded:
+                # The application supplies the data; the model must read it via tools.
+                self.upload_file(
+                    remote_path, self.input_file.read_text(encoding="utf-8")
+                )
+                self._input_uploaded = True
+            message += f". Input file available: {remote_path}"
+        return message
 
     def upload_file(self, path: str, content: str) -> str:
         """Upload UTF-8 text to the sandbox workspace.

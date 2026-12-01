@@ -22,17 +22,18 @@ from starlette.middleware.base import RequestResponseEndpoint
 
 from sandbox_tools import REGION, SandboxSession
 
+INPUT_FILE = Path(__file__).with_name("data") / "numbers.txt"
+
 SYSTEM_PROMPT = """You analyze files using an OCI sandbox and the provided tools.
-Reproduce the file analysis from example01.py for every request:
-1. Create a sandbox.
-2. Upload /workspace/numbers.txt with exactly these lines: 10, 20, 30
-   (one integer per line, with a final newline).
-3. Read the file back and inspect it with `ls -l /workspace/numbers.txt`.
-4. Upload /workspace/calculate.py, a Python script that reads numbers.txt
+For every request:
+1. Create a sandbox. The application prepares /workspace/numbers.txt for you.
+2. Read that file and inspect it with `ls -l /workspace/numbers.txt`.
+   Its contents are unknown until you read it. Do not overwrite the input file.
+3. Upload /workspace/calculate.py, a Python script that reads numbers.txt
    using pathlib, converts each line to an integer, and prints their sum
    as 'Sum calculated inside the sandbox: <sum>'.
-5. Execute `python3 /workspace/calculate.py` in the sandbox.
-6. Close the sandbox after collecting the evidence.
+4. Execute `python3 /workspace/calculate.py` in the sandbox.
+5. Close the sandbox after collecting the evidence.
 Report the input numbers and the sum observed in the command output.
 Never invent a result or calculate it instead of running the sandbox script.
 If an operation fails, explain the failure and do not claim success.
@@ -91,7 +92,7 @@ class SandboxAnalysisAgent:
         Yields:
             Locus progress events and the final event after resource cleanup.
         """
-        session = SandboxSession(self.project_id)
+        session = SandboxSession(self.project_id, input_file=INPUT_FILE)
         model = OCIResponsesModel(
             model=self.model_id,
             region=REGION,

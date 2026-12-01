@@ -31,6 +31,16 @@ and runs `calculate.py`, and deletes the sandbox. The input is `10`, `20`,
 
 ## Example 2: agent with sandbox tools over HTTP
 
+Ask the agent to analyze an input file in an OCI sandbox and provide the
+execution output as evidence. When the agent creates the sandbox, the
+application uploads the local `data/numbers.txt` to `/workspace/numbers.txt`.
+The agent receives only the file path: neither the request nor the system
+prompt contains the input values or the expected sum. It must inspect the
+file, write `calculate.py`, and execute the script to obtain the result.
+You do not need to run the first example beforehand.
+
+Start the server:
+
 ```bash
 python example02.py
 ```
@@ -40,13 +50,23 @@ The Locus `AgentServer` listens at `http://127.0.0.1:8000`. In another terminal:
 ```bash
 curl -sS http://127.0.0.1:8000/invoke \
   -H 'Content-Type: application/json' \
-  -d '{"prompt":"Reproduce example01: analyze numbers.txt in the sandbox, run calculate.py, and report the observed sum."}'
+  -d '{"prompt":"Analyze /workspace/numbers.txt in the sandbox and calculate the sum of the numbers it contains. Report the values you read and include the Python execution output as evidence."}'
 ```
+
+The request states the analysis goal. The agent's `SYSTEM_PROMPT` defines the
+demo workflow: create the sandbox, inspect the input file, upload and execute
+a Python script, and delete the sandbox. To analyze different data, edit
+`data/numbers.txt` before the next request; no prompt or code change is needed.
 
 The response contains the agent's `message`, `success`, `stop_reason`, and
 execution statistics. `duration_ms` is rounded to a whole number of
-milliseconds (for example, `123.6` becomes `124`). The expected script output is
-`Sum calculated inside the sandbox: 60`.
+milliseconds (for example, `123.6` becomes `124`). The wording of the agent's
+answer can vary. With the supplied `data/numbers.txt`, it should report a sum
+of `60` supported by this script output:
+
+```text
+Sum calculated inside the sandbox: 60
+```
 
 For streamed agent events, send the same request to `/stream` with `curl -N`.
 
@@ -71,6 +91,7 @@ API references: [OCI models](https://locusagents.ai/how-to/oci-models/),
 - `example01.py`: the direct SDK walkthrough, with an explicit `main()` entry point.
 - `sandbox_tools.py`: `SandboxSession` owns the sandbox state and implements the
   five operations. Its `tools()` method exposes these methods to Locus.
+- `data/numbers.txt`: input data uploaded by the application, not included in prompts.
 - `example02.py`: configuration, agent orchestration, and HTTP server setup.
   `SYSTEM_PROMPT` defines the agent's task; `round_invocation_duration()` formats
   the `/invoke` response without buffering event streams.

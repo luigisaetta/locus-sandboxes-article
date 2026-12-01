@@ -94,13 +94,6 @@ class HttpAgentTests(unittest.IsolatedAsyncioTestCase):
                 ]
                 turns = [
                     tool_call("create_sandbox"),
-                    tool_call(
-                        "upload_file",
-                        arguments={
-                            "path": "/workspace/numbers.txt",
-                            "content": "10\n20\n30\n",
-                        },
-                    ),
                     tool_call("read_file", path="/workspace/numbers.txt"),
                     tool_call("run_command", command="ls -l /workspace/numbers.txt"),
                     tool_call(
@@ -142,7 +135,7 @@ class HttpAgentTests(unittest.IsolatedAsyncioTestCase):
                     self.assertTrue(payload["success"])
                     self.assertIn("60", payload["message"])
                     self.assertIs(type(payload["duration_ms"]), int)
-                    self.assertEqual(payload["tool_calls"], 7 if explicit_close else 6)
+                    self.assertEqual(payload["tool_calls"], 6 if explicit_close else 5)
                     backend.write_bytes.assert_any_call(
                         "/workspace/numbers.txt", b"10\n20\n30\n"
                     )
@@ -152,6 +145,11 @@ class HttpAgentTests(unittest.IsolatedAsyncioTestCase):
                     )
                     backend.close.assert_called_once()
                     self.assertTrue(model.closed)
+                    initial_prompt = "\n".join(
+                        message.content or "" for message in model.received_messages[0]
+                    )
+                    for value in ("10", "20", "30", "60"):
+                        self.assertNotIn(value, initial_prompt)
                     self.assertIn(
                         "Sum calculated inside the sandbox: 60",
                         str(model.received_messages),
