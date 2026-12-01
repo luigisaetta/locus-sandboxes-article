@@ -1,0 +1,2 @@
+python-dotenv
+locus-sdk[oci,oci-sandbox,server]>=6.0.0,<7
