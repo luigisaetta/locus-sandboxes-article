@@ -1,0 +1,12 @@
+[tool.pytest.ini_options]
+# Offline tests live in tests/; the demo modules are imported from the root.
+testpaths = ["tests"]
+pythonpath = ["."]
+# Async tests are plain `async def` functions.
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+# Live tests use real OCI resources: they run only with `-m live`.
+addopts = "-m 'not live'"
+markers = [
+    "live: uses real OCI resources (creates and deletes a sandbox); run with -m live",
+]

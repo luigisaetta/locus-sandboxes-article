@@ -49,13 +49,14 @@ The explicit interpreter path ensures installation targets this repository's
 `oci-sandbox`, and `server` extras. These install the OCI provider, sandbox
 support, and HTTP server dependencies.
 
-`requirements-dev.txt` installs Black and Pylint in the same virtual environment.
-Run both from the repository root before finishing a Python change. Fix any
+`requirements-dev.txt` installs Black, Pylint and pytest in the same virtual environment.
+Run the checks from the repository root before finishing a Python change. Fix any
 reported issues and rerun the checks.
 
 ```bash
-python -m black *.py
-python -m pylint *.py
+python -m black *.py tests/*.py
+python -m pylint *.py tests/*.py
+python -m pytest
 ```
 
 This repository uses a requirements file. It does not need `uv init`,
@@ -178,7 +179,14 @@ You can also run the offline test suite. It uses a scripted model and a
 mocked sandbox, so it needs no OCI access:
 
 ```bash
-python -m unittest -v test_demos
+python -m pytest
+```
+
+To check demo 1 end to end on OCI, run the live test. It creates and
+deletes one sandbox and takes under a minute:
+
+```bash
+python -m pytest -m live
 ```
 
 ## 6. Run the demos

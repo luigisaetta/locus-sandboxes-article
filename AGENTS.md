@@ -23,9 +23,12 @@
 
 ## Python quality checks
 
-- Before declaring a Python change complete, run Black and Pylint from the repository root in the project environment. Include any changed Python files in subdirectories. Fix any issues they report and rerun both until they pass.
+- Before declaring a Python change complete, run Black, Pylint and the offline tests from the repository root in the project environment. Include any changed Python files in subdirectories. Fix any issues they report and rerun all three until they pass.
 
   ```bash
-  python -m black *.py
-  python -m pylint *.py
+  python -m black *.py tests/*.py
+  python -m pylint *.py tests/*.py
+  python -m pytest
   ```
+
+- Write tests with pytest in `tests/`, as plain functions with fixtures from `tests/conftest.py`. Offline tests must not reach OCI or a model provider. Mark a test that uses real OCI resources with `@pytest.mark.live`: it is excluded by default and runs only with `python -m pytest -m live`.

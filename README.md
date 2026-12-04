@@ -150,7 +150,8 @@ output, the five tools, and how to change the data or the task.
 | [`sandbox_agent_server.py`](sandbox_agent_server.py) | Demo 2: model provider switch (`oci` or `openai`), agent lifecycle per request, `AgentServer`. |
 | [`sandbox_tools.py`](sandbox_tools.py) | `SandboxSession`: one sandbox per run, its operations exposed as Locus tools, `/workspace` path guard. |
 | [`data/numbers.txt`](data/numbers.txt) | The input uploaded to the sandbox in demo 2. Edit it freely. |
-| [`test_demos.py`](test_demos.py) | Offline tests: scripted model, mocked OCI backend, real Locus tool loop and HTTP server. |
+| [`tests/`](tests/) | pytest suite: offline tests (scripted model, mocked OCI backend, real Locus tool loop and HTTP server) and one opt-in live test. |
+| [`pyproject.toml`](pyproject.toml) | pytest configuration: test paths, asyncio mode, the `live` marker. |
 | [`docs/`](docs/) | Setup guides and one guide per script. |
 
 ## Tests
@@ -159,21 +160,30 @@ The tests run the real Locus agent loop and HTTP server, with a scripted
 model and a mocked sandbox, so they need no OCI access and cost nothing:
 
 ```bash
-python -m unittest -v test_demos
+python -m pytest
 ```
 
 They check that the sandbox is always deleted, including when the model
 fails or forgets to close it. They also check that the input values never
-leak into the prompt and that paths outside `/workspace` are rejected.
+leak into the prompt, that paths outside `/workspace` are rejected, and
+how settings are read and validated. Each test starts from an empty
+configuration, so your shell variables and `.env` never change the result.
+
+One live test runs demo 1 for real: it creates a sandbox in your tenancy,
+checks the sum and deletes the sandbox. It is excluded by default:
+
+```bash
+python -m pytest -m live
+```
 
 ## Formatting and linting
 
-The setup guides install Black and Pylint from [`requirements-dev.txt`](requirements-dev.txt).
-With your project environment active, format and lint the demo modules from the repository root:
+The setup guides install Black, Pylint and pytest from [`requirements-dev.txt`](requirements-dev.txt).
+With your project environment active, format and lint the demo modules and the tests from the repository root:
 
 ```bash
-python -m black *.py
-python -m pylint *.py
+python -m black *.py tests/*.py
+python -m pylint *.py tests/*.py
 ```
 
 ## References
