@@ -6,7 +6,7 @@ Linux machine in OCI, moves a file in, runs commands, runs a script, and
 deletes the machine. Every step is a single Locus call:
 
 ```python
-backend = OCISandboxBackend.create(project_id, region=REGION, profile="DEFAULT",
+backend = OCISandboxBackend.create(project_id, region=region, profile="DEFAULT",
                                    runtime="python-3.11", shape="SMALL", expiration="PT1H")
 backend.write_bytes("/workspace/numbers.txt", data)        # upload
 backend.read_bytes("/workspace/numbers.txt")               # download
@@ -23,8 +23,8 @@ sandbox, checksums uploads, and stops and deletes the sandbox. See
 ## Prerequisites
 
 - An environment set up with [uv](setup-uv.md) or [Conda](setup-conda.md).
-- `PROJECT_ID` in `.env`. `MODEL_ID` is **not** needed here.
-- `python preflight.py --skip-model` passing checks 1–6, 8 and 12–14.
+- `PROJECT_ID` and `REGION` in `.env`.
+- `python preflight.py --skip-model` passing checks 1–6, 8–9 and 13–15.
 
 ## Usage
 
@@ -37,8 +37,8 @@ the sandbox to start and stop, and then exits.
 
 ## What it does
 
-1. Checks that `PROJECT_ID` is set before creating anything.
-2. Creates a `python-3.11` sandbox, shape `SMALL`, in `eu-frankfurt-1`, with
+1. Checks that `PROJECT_ID` and `REGION` are set before creating anything.
+2. Creates a `python-3.11` sandbox, shape `SMALL`, in the configured region, with
    a one-hour expiration as a safety net.
 3. Writes `10`, `20` and `30` to a local temporary `numbers.txt`, uploads it
    to `/workspace/numbers.txt`, and reads it back.
@@ -60,7 +60,7 @@ in the demo is under it.
 ╰──────────────────────────────────────────────────────╯
 
 ▶ Checking required configuration…
-✓ PROJECT_ID is available. Configuration check passed.
+✓ PROJECT_ID and REGION are available. Configuration check passed.
 
 ▶ Creating sandbox in eu-frankfurt-1 and waiting for RUNNING status…
 Sandbox created: sbx-xxxxxxxxxxxxxxxx

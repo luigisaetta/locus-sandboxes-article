@@ -2,11 +2,11 @@
 Author: L. Saetta
 Date last modified: 2026-12-04
 License: MIT
-Description: Check local configuration and OCI prerequisites for the sandbox demos.
+Description: Check demo prerequisites locally and in the OCI region configured in .env.
 """
 
 # Checks report success or failure and skip checks with unmet prerequisites.
-# The script never creates a sandbox or prints the values loaded from .env.
+# The script never creates a sandbox or prints the configured project or model ID.
 
 from __future__ import annotations
 
@@ -23,7 +23,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 ENV_FILE = ROOT / ".env"
 INPUT_FILE = ROOT / "data" / "numbers.txt"
-REGION = "eu-frankfurt-1"
 PROFILE = "DEFAULT"
 HOST, PORT = "127.0.0.1", 8000
 MIN_PYTHON = (3, 11)
@@ -198,14 +197,29 @@ def check_env_file() -> str:
     """
     if not ENV_FILE.is_file():
         raise CheckFailed("No .env file. Create it with: cp .env.example .env")
-    from dotenv import load_dotenv  # noqa: PLC0415
+    from dotenv import dotenv_values, load_dotenv  # noqa: PLC0415
 
     load_dotenv(ENV_FILE)
     ctx.settings = {
         name: os.getenv(name, "").strip()
         for name in ("PROJECT_ID", "MODEL_ID", "LOCUS_SERVER_API_KEY")
     }
+    ctx.settings["REGION"] = (dotenv_values(ENV_FILE).get("REGION") or "").strip()
     return ".env found and loaded"
+
+
+def check_region() -> str:
+    """Require an OCI region in .env.
+
+    Returns:
+        A confirmation that REGION is set.
+
+    Raises:
+        CheckFailed: If REGION is missing or blank in .env.
+    """
+    if not ctx.settings["REGION"]:
+        raise CheckFailed("REGION is missing or blank. Set it in .env.")
+    return "REGION is set in .env"
 
 
 def check_project_id() -> str:
@@ -272,6 +286,7 @@ def check_oci_profile() -> str:
         raise CheckFailed(
             f"Profile [{PROFILE}] is missing from ~/.oci/config."
         ) from exc
+    config["region"] = ctx.settings["REGION"]
     try:
         oci.config.validate_config(config)
     except oci.exceptions.InvalidConfig as exc:
@@ -279,7 +294,6 @@ def check_oci_profile() -> str:
     key_file = Path(os.path.expanduser(config.get("key_file", "")))
     if "key_file" in config and not key_file.is_file():
         raise CheckFailed(f"key_file of [{PROFILE}] does not exist: {key_file}")
-    config["region"] = REGION  # the demos always target Frankfurt
     ctx.oci_config = config
     return f"~/.oci/config [{PROFILE}] is valid; private key found"
 
@@ -379,11 +393,11 @@ def check_oci_auth() -> str:
         client.get_user(ctx.oci_config["user"])
     except Exception as exc:
         raise CheckFailed(f"OCI rejected the API key: {explain(exc)}") from exc
-    return f"API-key authentication accepted ({REGION})"
+    return f"API-key authentication accepted ({ctx.oci_config['region']})"
 
 
 def check_project() -> str:
-    """Read the Generative AI project in Frankfurt.
+    """Read the Generative AI project in the configured region.
 
     Returns:
         A confirmation that the project is reachable, including its state if known.
@@ -398,7 +412,7 @@ def check_project() -> str:
         project = client.get_generative_ai_project(ctx.settings["PROJECT_ID"]).data
     except Exception as exc:
         raise CheckFailed(
-            f"Cannot read the project in {REGION}: {explain(exc)}. "
+            f"Cannot read the project in {ctx.oci_config['region']}: {explain(exc)}. "
             "Check the OCID, its region, and IAM policies."
         ) from exc
     state = str(getattr(project, "lifecycle_state", "")).upper()
@@ -456,7 +470,7 @@ def check_model() -> str:
         """Send a readiness prompt and close the model client."""
         model = OCIResponsesModel(
             model=ctx.settings["MODEL_ID"],
-            region=REGION,
+            region=ctx.settings["REGION"],
             profile=PROFILE,
             project_ocid=ctx.settings["PROJECT_ID"],
             store=False,
@@ -473,7 +487,7 @@ def check_model() -> str:
     except Exception as exc:
         raise CheckFailed(
             f"The model did not answer via OCI Responses: {explain(exc)}. "
-            f"Check that MODEL_ID supports OCI Responses in {REGION}."
+            f"Check that MODEL_ID supports OCI Responses in {ctx.settings['REGION']}."
         ) from exc
     return "MODEL_ID answers through OCI Responses"
 
@@ -488,7 +502,10 @@ CHECKS: dict[str, Check] = {
     "env": Check(".env configuration file", check_env_file, ("imports",)),
     "project_id": Check("PROJECT_ID", check_project_id, ("env",)),
     "model_id": Check("MODEL_ID", check_model_id, ("env",)),
-    "profile": Check(f"OCI profile [{PROFILE}]", check_oci_profile, ("oci_sdk",)),
+    "region": Check("REGION", check_region, ("env",)),
+    "profile": Check(
+        f"OCI profile [{PROFILE}]", check_oci_profile, ("oci_sdk", "region")
+    ),
     "input": Check("Agent input file", check_input_file),
     "port": Check("HTTP port", check_port),
     "curl": Check("curl", check_curl),

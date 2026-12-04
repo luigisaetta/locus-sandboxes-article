@@ -2,7 +2,7 @@
 Author: L. Saetta
 Date last modified: 2026-12-04
 License: MIT
-Description: Test the sandbox lifecycle and HTTP output with simulated OCI I/O.
+Description: Test region configuration, sandbox lifecycle, and HTTP output offline.
 """
 
 # Run with python -m unittest -v test_demos.
@@ -10,6 +10,8 @@ Description: Test the sandbox lifecycle and HTTP output with simulated OCI I/O.
 import json
 import os
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -18,9 +20,12 @@ from fastapi import Request
 from fastapi.responses import StreamingResponse
 from locus.testing import ScriptedModel, text, tool_call
 
-import sandbox_basics
+import preflight
 import sandbox_agent_server
+import sandbox_basics
 from sandbox_tools import SandboxSession
+
+TEST_REGION = "test-region-1"
 
 
 class ClosableModel(ScriptedModel):
@@ -38,7 +43,7 @@ class SandboxTests(unittest.TestCase):
 
     def test_requires_an_active_sandbox_and_workspace_paths(self) -> None:
         """Reject operations without a sandbox and paths outside the workspace."""
-        session = SandboxSession("test-project")
+        session = SandboxSession("test-project", region=TEST_REGION)
         with self.assertRaises(RuntimeError):
             session.read_file("/workspace/numbers.txt")
         for path in ("numbers.txt", "/etc/passwd", "/workspace/../numbers.txt"):
@@ -48,7 +53,7 @@ class SandboxTests(unittest.TestCase):
     def test_command_failures_and_idempotent_cleanup(self) -> None:
         """Report timeout and exit errors and delete an active sandbox only once."""
         backend = Mock(sandbox_id="test-sandbox")
-        session = SandboxSession("test-project")
+        session = SandboxSession("test-project", region=TEST_REGION)
         with patch("sandbox_tools.OCISandboxBackend.create", return_value=backend):
             session.create_sandbox()
             session.create_sandbox()
@@ -71,10 +76,75 @@ class SandboxTests(unittest.TestCase):
         """Reject missing and whitespace-only configuration before any OCI call."""
         with (
             patch.object(sandbox_agent_server, "load_dotenv"),
+            patch.object(sandbox_agent_server, "dotenv_values", return_value={}),
             patch.dict(os.environ, {"PROJECT_ID": " ", "MODEL_ID": ""}, clear=True),
             self.assertRaisesRegex(SystemExit, "PROJECT_ID, MODEL_ID"),
         ):
             sandbox_agent_server.load_configuration()
+
+    def test_region_must_be_set_in_dotenv(self) -> None:
+        """Reject a missing or blank .env region even if the shell exports one."""
+        for region_setting in ("", 'REGION="   "\n'):
+            with (
+                self.subTest(region_setting=region_setting),
+                TemporaryDirectory() as directory,
+            ):
+                env_file = Path(directory) / ".env"
+                env_file.write_text(
+                    f"PROJECT_ID=test-project\nMODEL_ID=test-model\n{region_setting}",
+                    encoding="utf-8",
+                )
+                with (
+                    patch.dict(os.environ, {"REGION": "shell-region"}, clear=True),
+                    patch.object(sandbox_basics, "ENV_FILE", env_file),
+                    patch.object(sandbox_agent_server, "ENV_FILE", env_file),
+                    patch.object(preflight, "ENV_FILE", env_file),
+                    patch.object(preflight, "ctx", preflight.Context()),
+                ):
+                    with self.assertRaisesRegex(SystemExit, "REGION"):
+                        sandbox_basics.main()
+                    with self.assertRaisesRegex(SystemExit, "REGION"):
+                        sandbox_agent_server.load_configuration()
+                    preflight.check_env_file()
+                    with self.assertRaisesRegex(preflight.CheckFailed, "REGION"):
+                        preflight.check_region()
+
+    def test_region_is_read_from_dotenv(self) -> None:
+        """Use the .env region for the direct demo, server, and preflight profile."""
+        with TemporaryDirectory() as directory:
+            env_file = Path(directory) / ".env"
+            env_file.write_text(
+                f'PROJECT_ID=test-project\nMODEL_ID=test-model\nREGION=" {TEST_REGION} "\n',
+                encoding="utf-8",
+            )
+            backend = Mock(sandbox_id="test-sandbox")
+            backend.read_bytes.return_value = b"10\n20\n30\n"
+            backend.exec.return_value = SimpleNamespace(
+                output=b"60\n", timed_out=False, exit_code=0
+            )
+            with (
+                patch.dict(os.environ, {"REGION": "shell-region"}, clear=True),
+                patch.object(sandbox_basics, "ENV_FILE", env_file),
+                patch.object(sandbox_agent_server, "ENV_FILE", env_file),
+                patch.object(preflight, "ENV_FILE", env_file),
+                patch.object(preflight, "ctx", preflight.Context()),
+                patch.object(
+                    sandbox_basics.OCISandboxBackend, "create", return_value=backend
+                ) as create,
+            ):
+                sandbox_basics.main()
+                self.assertEqual(create.call_args.kwargs["region"], TEST_REGION)
+                self.assertEqual(
+                    sandbox_agent_server.load_configuration()["REGION"], TEST_REGION
+                )
+                preflight.check_env_file()
+                preflight.check_region()
+                preflight.ctx.oci = Mock()
+                preflight.ctx.oci.config.from_file.return_value = {
+                    "region": "profile-region"
+                }
+                preflight.check_oci_profile()
+                self.assertEqual(preflight.ctx.oci_config["region"], TEST_REGION)
 
 
 class HttpAgentTests(unittest.IsolatedAsyncioTestCase):
@@ -119,11 +189,15 @@ class HttpAgentTests(unittest.IsolatedAsyncioTestCase):
                     ) as factory,
                     patch(
                         "sandbox_tools.OCISandboxBackend.create", return_value=backend
-                    ),
+                    ) as create,
                     patch.dict(os.environ, {"LOCUS_SERVER_API_KEY": ""}),
                 ):
                     server = sandbox_agent_server.create_server(
-                        {"PROJECT_ID": "test-project", "MODEL_ID": "test-model"}
+                        {
+                            "PROJECT_ID": "test-project",
+                            "MODEL_ID": "test-model",
+                            "REGION": TEST_REGION,
+                        }
                     )
                     async with httpx.AsyncClient(
                         transport=httpx.ASGITransport(app=server.app),
@@ -148,6 +222,7 @@ class HttpAgentTests(unittest.IsolatedAsyncioTestCase):
                         sandbox_basics.CALCULATION_SCRIPT.encode("utf-8"),
                     )
                     backend.close.assert_called_once()
+                    self.assertEqual(create.call_args.kwargs["region"], TEST_REGION)
                     self.assertTrue(model.closed)
                     initial_prompt = "\n".join(
                         message.content or "" for message in model.received_messages[0]
@@ -160,7 +235,7 @@ class HttpAgentTests(unittest.IsolatedAsyncioTestCase):
                     )
                     factory.assert_called_once_with(
                         model="test-model",
-                        region="eu-frankfurt-1",
+                        region=TEST_REGION,
                         profile="DEFAULT",
                         project_ocid="test-project",
                         store=False,
@@ -177,7 +252,7 @@ class HttpAgentTests(unittest.IsolatedAsyncioTestCase):
             # Exhausting ScriptedModel raises after the first tool call.
             with self.assertRaises(AssertionError):
                 async for event in sandbox_agent_server.SandboxAnalysisAgent(
-                    "project", "model"
+                    "project", "model", region=TEST_REGION
                 ).run("Run demo."):
                     pass
         backend.close.assert_called_once()

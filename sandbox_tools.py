@@ -2,7 +2,7 @@
 Author: L. Saetta
 Date last modified: 2026-12-04
 License: MIT
-Description: Expose the OCI sandbox lifecycle and operations as Locus tools.
+Description: Expose tools for an OCI sandbox in the region supplied by the agent.
 """
 
 from pathlib import Path, PurePosixPath
@@ -11,21 +11,24 @@ from locus.harness import OCISandboxBackend
 from locus.tools import tool
 from locus.tools.decorator import Tool
 
-REGION = "eu-frankfurt-1"
 COMMAND_TIMEOUT_SECONDS = 30
 
 
 class SandboxSession:
     """Own one sandbox and expose its operations as Locus tools."""
 
-    def __init__(self, project_id: str, *, input_file: Path | None = None) -> None:
+    def __init__(
+        self, project_id: str, *, region: str, input_file: Path | None = None
+    ) -> None:
         """Initialize a session without creating cloud resources.
 
         Args:
             project_id: OCI Generative AI project OCID that owns the sandbox.
+            region: OCI region where the sandbox is created.
             input_file: Optional local input to upload into /workspace on creation.
         """
         self.project_id = project_id
+        self.region = region
         self.input_file = input_file
         self._backend: OCISandboxBackend | None = None
         self._closed = False
@@ -81,10 +84,10 @@ class SandboxSession:
         if self._closed:
             raise RuntimeError("This run's sandbox has already been closed.")
         if self._backend is None:
-            print(f"▶ Creating sandbox in {REGION}…", flush=True)
+            print(f"▶ Creating sandbox in {self.region}…", flush=True)
             self._backend = OCISandboxBackend.create(
                 self.project_id,
-                region=REGION,
+                region=self.region,
                 profile="DEFAULT",
                 runtime="python-3.11",
                 shape="SMALL",

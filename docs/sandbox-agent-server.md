@@ -9,7 +9,7 @@ service, with JSON and live-streamed responses.
 The Locus pieces are small:
 
 ```python
-model  = OCIResponsesModel(model=MODEL_ID, region=REGION, profile="DEFAULT",
+model  = OCIResponsesModel(model=MODEL_ID, region=region, profile="DEFAULT",
                            project_ocid=PROJECT_ID, store=False)
 agent  = Agent(model=model, tools=session.tools(), system_prompt=SYSTEM_PROMPT)
 server = AgentServer(agent=SandboxAnalysisAgent(...))   # /invoke · /stream · /health
@@ -22,9 +22,9 @@ docstrings become the tool schemas the model reads.
 ## Prerequisites
 
 - An environment set up with [uv](setup-uv.md) or [Conda](setup-conda.md).
-- `PROJECT_ID` **and** `MODEL_ID` in `.env`. `MODEL_ID` must be a raw
-  model ID served by OCI Responses in Frankfurt.
-- `python preflight.py` all green, including check 15 (the model).
+- `PROJECT_ID`, `REGION`, and `MODEL_ID` in `.env`. Use a raw model ID served
+  by OCI Responses in the configured region.
+- `python preflight.py` all green, including the model check.
 
 Demo 1 is useful context but not required.
 
@@ -44,6 +44,7 @@ python sandbox_agent_server.py
 
 ✓ PROJECT_ID is available.
 ✓ MODEL_ID is available.
+✓ REGION is available.
 ▶ Starting HTTP server at http://127.0.0.1:8000 (region: eu-frankfurt-1)
 ```
 
@@ -147,7 +148,8 @@ rejected before they reach OCI.
 | `PROJECT_ID` | `.env` | required |
 | `MODEL_ID` | `.env` | required |
 | `LOCUS_SERVER_API_KEY` | `.env` | unset: no token needed on localhost |
-| Region, profile | `sandbox_tools.REGION`, code | `eu-frankfurt-1`, `DEFAULT` |
+| `REGION` | `.env` | required |
+| OCI profile | Code | `DEFAULT` |
 | Host and port | `main()` | `127.0.0.1:8000` |
 
 If you set `LOCUS_SERVER_API_KEY`, add

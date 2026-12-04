@@ -37,7 +37,7 @@ reading the file inside the sandbox, and it only learns the sum by running
 its own Python script there.
 
 ```text
- your laptop                          OCI · eu-frankfurt-1
+ your laptop                          OCI · REGION from .env
 ┌──────────────────────┐            ┌───────────────────────────────┐
 │ sandbox_agent_server │  HTTPS     │  OCI Responses (the model)    │
 │  ├─ Locus Agent  ────┼──────────► │                               │
@@ -86,6 +86,9 @@ environment, the OCI API key and `.env`:
 
 - [Setup with uv](docs/setup-uv.md)
 - [Setup with Conda](docs/setup-conda.md)
+
+Set `REGION` in `.env` to the OCI region that hosts your Generative AI project.
+The agent also uses that region for OCI Responses.
 
 **2. Check every prerequisite, one at a time.**
 

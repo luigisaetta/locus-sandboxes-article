@@ -2,17 +2,18 @@
 Author: L. Saetta
 Date last modified: 2026-12-04
 License: MIT
-Description: Demonstrate file transfers and command execution in an OCI sandbox.
+Description: Demonstrate OCI sandbox operations in the region configured in .env.
 """
 
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from dotenv import load_dotenv
+from dotenv import dotenv_values, load_dotenv
 from locus.harness import OCISandboxBackend
 
-REGION = "eu-frankfurt-1"
+ENV_FILE = Path(__file__).with_name(".env")
+
 # The script executed inside the sandbox.
 # No LLM in this demo: the script is written by hand, not generated.
 CALCULATION_SCRIPT = """\
@@ -54,7 +55,7 @@ def main() -> None:
     """Validate configuration and run the sandbox demonstration.
 
     Raises:
-        SystemExit: If PROJECT_ID is missing or blank.
+        SystemExit: If PROJECT_ID or REGION is missing or blank.
         TimeoutError: If a demonstration command times out.
         RuntimeError: If a demonstration command exits with a nonzero status.
     """
@@ -69,25 +70,30 @@ def main() -> None:
 
     # Check required configuration before creating any cloud resources.
     print("▶ Checking required configuration…", flush=True)
-    load_dotenv(Path(__file__).with_name(".env"))
+    load_dotenv(ENV_FILE)
     project_id = os.getenv("PROJECT_ID", "").strip()
+    region = (dotenv_values(ENV_FILE).get("REGION") or "").strip()
     if not project_id:
         raise SystemExit(
             "✗ Missing PROJECT_ID. Set PROJECT_ID in the .env file next to this script."
         )
+    if not region:
+        raise SystemExit(
+            "✗ Missing REGION. Set REGION in the .env file next to this script."
+        )
     print(
-        "\033[32m✓\033[0m PROJECT_ID is available. Configuration check passed.\n",
+        "\033[32m✓\033[0m PROJECT_ID and REGION are available. Configuration check passed.\n",
         flush=True,
     )
 
     # 1. Create a sandbox on OCI and wait until it is RUNNING.
     print(
-        f"▶ Creating sandbox in {REGION} and waiting for RUNNING status…",
+        f"▶ Creating sandbox in {region} and waiting for RUNNING status…",
         flush=True,
     )
     backend = OCISandboxBackend.create(
         project_id,
-        region=REGION,
+        region=region,
         profile="DEFAULT",
         runtime="python-3.11",
         shape="SMALL",

@@ -11,12 +11,10 @@ macOS or Linux.
 
 You need:
 
-- An OCI tenancy with access to OCI Generative AI Sandboxes in Frankfurt
-  (`eu-frankfurt-1`) and capacity to create a sandbox.
+- An OCI tenancy with access to OCI Generative AI Sandboxes and capacity to
+  create a sandbox in the region you set in `REGION`.
 - An OCI Generative AI project OCID for `PROJECT_ID`.
-- For demo 2, access to a model supported by **OCI Responses** in Frankfurt
-  and its model ID. A model available through another transport or region
-  is not sufficient.
+- For demo 2, the ID of a model supported by **OCI Responses** in that same region.
 - An OCI user with API-key credentials and permissions to create, use, and
   delete sandboxes in that project, and to invoke the chosen model.
 - Network access to OCI endpoints and the Python package index; `curl` for
@@ -72,8 +70,8 @@ tenancy=ocid1.tenancy.oc1..YOUR_TENANCY_OCID
 region=eu-frankfurt-1
 ```
 
-This file lives outside the repository. The demos use Frankfurt
-explicitly for the sandbox and, in demo 2, the model.
+This file lives outside the repository and provides authentication. The
+demos select the target region using `REGION` in the repository's `.env`.
 
 ## 4. Configure the demos
 
@@ -86,24 +84,25 @@ cp .env.example .env
 If `.env` already exists, edit it instead of overwriting it. Set:
 
 ```dotenv
+REGION=eu-frankfurt-1
 PROJECT_ID=ocid1.generativeaiproject.oc1...
 MODEL_ID=your_oci_responses_model_id
 ```
 
 | Setting | Required for | Meaning |
 | --- | --- | --- |
+| `REGION` | Both demos | OCI region that hosts the Generative AI project. |
 | `PROJECT_ID` | Both demos | Actual Generative AI project OCID used to create the sandbox. |
-| `MODEL_ID` | Demo 2 | Raw OCI Responses model ID available to your tenancy in Frankfurt. |
+| `MODEL_ID` | Demo 2 | Raw OCI Responses model ID available to your tenancy in `REGION`. |
 | `LOCUS_SERVER_API_KEY` | Optional | Bearer token required by the HTTP server when set. |
 
 Replace the sample values. Pass the raw model ID to `MODEL_ID`, without
 adding the Locus `oci:` provider prefix. Authentication uses your OCI profile;
 an OpenAI API key is not needed for this transport.
 
-The code does not read a `REGION` setting from `.env`: it explicitly uses
-`eu-frankfurt-1` (FRA). Existing process environment variables take precedence
-over `.env` values. If an edit seems ineffective, check whether you previously
-exported the same variable in your shell.
+`REGION` comes directly from `.env`. For `PROJECT_ID`, `MODEL_ID`, and
+`LOCUS_SERVER_API_KEY`, existing process environment variables take precedence
+over their `.env` values.
 
 `.env` is ignored by Git; `.env.example` contains placeholders for publication.
 The server binds to `127.0.0.1:8000`. To require a token, add this to `.env`
@@ -125,7 +124,7 @@ python preflight.py
 ```
 
 It checks every prerequisite one at a time: the Python version, packages,
-`.env`, the `DEFAULT` profile and its key, port 8000, OCI authentication,
+`.env` and `REGION`, the `DEFAULT` profile and its key, port 8000, OCI authentication,
 the Generative AI project, sandbox permissions, and finally one short call
 to `MODEL_ID` through OCI Responses. Each item gets a green ✓ or a red ✗
 with a hint. It never creates a sandbox. Use `--skip-model` to avoid the

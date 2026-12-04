@@ -2,7 +2,7 @@
 Author: L. Saetta
 Date last modified: 2026-12-04
 License: MIT
-Description: Serve a Locus sandbox analysis agent over HTTP using OCI Responses.
+Description: Serve a Locus agent using OCI Responses and Sandboxes in the .env region.
 """
 
 # Start with python sandbox_agent_server.py.
@@ -15,7 +15,7 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 
-from dotenv import load_dotenv
+from dotenv import dotenv_values, load_dotenv
 from fastapi import Request, Response
 from fastapi.responses import JSONResponse
 from locus import Agent
@@ -24,8 +24,9 @@ from locus.models.providers.oci import OCIResponsesModel
 from locus.server import AgentServer
 from starlette.middleware.base import RequestResponseEndpoint
 
-from sandbox_tools import REGION, SandboxSession
+from sandbox_tools import SandboxSession
 
+ENV_FILE = Path(__file__).with_name(".env")
 INPUT_FILE = Path(__file__).with_name("data") / "numbers.txt"
 
 SYSTEM_PROMPT = """You analyze files using an OCI sandbox and the provided tools.
@@ -49,15 +50,16 @@ def load_configuration() -> dict[str, str]:
     """Load required settings without displaying their values.
 
     Returns:
-        The nonempty PROJECT_ID and MODEL_ID settings.
+        The nonempty PROJECT_ID, MODEL_ID, and REGION settings.
 
     Raises:
         SystemExit: If a required setting is missing or blank.
     """
-    load_dotenv(Path(__file__).with_name(".env"))
+    load_dotenv(ENV_FILE)
     settings = {
         name: os.getenv(name, "").strip() for name in ("PROJECT_ID", "MODEL_ID")
     }
+    settings["REGION"] = (dotenv_values(ENV_FILE).get("REGION") or "").strip()
     missing = [name for name, value in settings.items() if not value]
     if missing:
         raise SystemExit(f"✗ Missing configuration in .env: {', '.join(missing)}")
@@ -69,15 +71,17 @@ def load_configuration() -> dict[str, str]:
 class SandboxAnalysisAgent:
     """Create an independent Locus Agent and sandbox lifecycle per HTTP run."""
 
-    def __init__(self, project_id: str, model_id: str) -> None:
+    def __init__(self, project_id: str, model_id: str, *, region: str) -> None:
         """Store the configuration shared by independent HTTP requests.
 
         Args:
             project_id: OCI project OCID used for the sandbox and model.
             model_id: Identifier of the OCI Responses model to invoke.
+            region: OCI region for both the sandbox and the model.
         """
         self.project_id = project_id
         self.model_id = model_id
+        self.region = region
 
     async def run(
         self,
@@ -96,10 +100,12 @@ class SandboxAnalysisAgent:
         Yields:
             Locus progress events and the final event after resource cleanup.
         """
-        session = SandboxSession(self.project_id, input_file=INPUT_FILE)
+        session = SandboxSession(
+            self.project_id, region=self.region, input_file=INPUT_FILE
+        )
         model = OCIResponsesModel(
             model=self.model_id,
-            region=REGION,
+            region=self.region,
             profile="DEFAULT",
             project_ocid=self.project_id,
             store=False,
@@ -135,13 +141,15 @@ def create_server(settings: dict[str, str]) -> AgentServer:
     """Build the HTTP server and format invocation durations as whole milliseconds.
 
     Args:
-        settings: Validated PROJECT_ID and MODEL_ID values.
+        settings: Validated PROJECT_ID, MODEL_ID, and REGION values.
 
     Returns:
         A Locus server with isolated sandbox sessions per invocation.
     """
     server = AgentServer(
-        agent=SandboxAnalysisAgent(settings["PROJECT_ID"], settings["MODEL_ID"]),
+        agent=SandboxAnalysisAgent(
+            settings["PROJECT_ID"], settings["MODEL_ID"], region=settings["REGION"]
+        ),
         title="Locus Sandbox Analysis Agent",
         description="Analyze a local input file with OCI Responses and sandbox tools.",
         allow_unauthenticated=True,  # Local demo; optionally set LOCUS_SERVER_API_KEY.
@@ -183,7 +191,7 @@ def main() -> None:
     """Validate configuration and start the local HTTP demo server.
 
     Raises:
-        SystemExit: If PROJECT_ID or MODEL_ID is missing or blank.
+        SystemExit: If PROJECT_ID, MODEL_ID, or REGION is missing or blank.
     """
     print(
         "\n╭──────────────────────────────────────────────────────╮\n"
@@ -195,7 +203,7 @@ def main() -> None:
     settings = load_configuration()
     server = create_server(settings)
     print(
-        f"▶ Starting HTTP server at http://127.0.0.1:8000 (region: {REGION})",
+        f"▶ Starting HTTP server at http://127.0.0.1:8000 (region: {settings['REGION']})",
         flush=True,
     )
     server.run(host="127.0.0.1", port=8000)
