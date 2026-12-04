@@ -19,9 +19,11 @@ and deleting the sandbox each take **one line**. Turning those lines into
 tools an LLM can call takes **one more line per tool**. Publishing the agent
 as an HTTP service with streaming takes **one class**.
 
-## What you build
+## The two demos
 
-Two runnable demos, each a step further than the last:
+There is nothing to write. The code is ready: you run it, watch what happens
+in the terminal, and then read the source, which is short enough to read
+in one sitting. The second demo goes one step further than the first:
 
 | | Demo | What it shows | LLM? |
 | --- | --- | --- | --- |
