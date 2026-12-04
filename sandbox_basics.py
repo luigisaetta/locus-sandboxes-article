@@ -1,4 +1,9 @@
-"""Demonstrate file transfers and command execution in an OCI sandbox."""
+"""
+Author: L. Saetta
+Date last modified: 2026-12-04
+License: MIT
+Description: Demonstrate file transfers and command execution in an OCI sandbox.
+"""
 
 import os
 from pathlib import Path
@@ -46,7 +51,13 @@ def run_command(backend: OCISandboxBackend, command: str) -> None:
 
 
 def main() -> None:
-    """Validate configuration and run the sandbox demonstration."""
+    """Validate configuration and run the sandbox demonstration.
+
+    Raises:
+        SystemExit: If PROJECT_ID is missing or blank.
+        TimeoutError: If a demonstration command times out.
+        RuntimeError: If a demonstration command exits with a nonzero status.
+    """
     print(
         "\n"
         "╭──────────────────────────────────────────────────────╮\n"

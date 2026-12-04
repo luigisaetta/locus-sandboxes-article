@@ -1,8 +1,12 @@
-"""Serve a Locus sandbox analysis agent over HTTP using OCI Responses.
-
-Run: python sandbox_agent_server.py
-Invoke: POST http://127.0.0.1:8000/invoke with {"prompt": "Run the demo."}
 """
+Author: L. Saetta
+Date last modified: 2026-12-04
+License: MIT
+Description: Serve a Locus sandbox analysis agent over HTTP using OCI Responses.
+"""
+
+# Start with python sandbox_agent_server.py.
+# Send {"prompt": "Run the demo."} to POST http://127.0.0.1:8000/invoke.
 
 import asyncio
 import json
@@ -176,7 +180,11 @@ async def round_invocation_duration(
 
 
 def main() -> None:
-    """Validate configuration and start the local HTTP demo server."""
+    """Validate configuration and start the local HTTP demo server.
+
+    Raises:
+        SystemExit: If PROJECT_ID or MODEL_ID is missing or blank.
+    """
     print(
         "\n╭──────────────────────────────────────────────────────╮\n"
         "│           LOCUS · SANDBOX ANALYSIS AGENT             │\n"

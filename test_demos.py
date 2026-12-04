@@ -1,7 +1,11 @@
-"""Offline regression tests for sandbox lifecycle and HTTP output.
-
-Run with: python -m unittest -v test_demos
 """
+Author: L. Saetta
+Date last modified: 2026-12-04
+License: MIT
+Description: Test the sandbox lifecycle and HTTP output with simulated OCI I/O.
+"""
+
+# Run with python -m unittest -v test_demos.
 
 import json
 import os

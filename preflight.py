@@ -1,14 +1,12 @@
-"""Check every prerequisite of the demos, one by one, before using OCI resources.
-
-Run: python preflight.py            (local checks + read-only OCI checks)
-     python preflight.py --offline  (local checks only, no network)
-     python preflight.py --skip-model  (everything except the model call)
-
-Each check prints a green tick or a red cross. A check whose prerequisite
-failed is skipped (yellow dash) instead of producing a misleading error.
-The script never creates a sandbox and never prints configuration values.
-Exit code: 0 if every executed check passed, 1 otherwise.
 """
+Author: L. Saetta
+Date last modified: 2026-12-04
+License: MIT
+Description: Check local configuration and OCI prerequisites for the sandbox demos.
+"""
+
+# Checks report success or failure and skip checks with unmet prerequisites.
+# The script never creates a sandbox or prints the values loaded from .env.
 
 from __future__ import annotations
 
@@ -67,7 +65,15 @@ ctx = Context()
 
 
 def version_tuple(text: str) -> tuple[int, ...]:
-    """Turn '2.193.0' (or '6.8.3rc1') into (2, 193, 0)."""
+    """Extract numeric version components for comparison.
+
+    Args:
+        text: A package version such as "2.193.0".
+
+    Returns:
+        Integers formed from the digits in the first three dot-separated
+        components, using zero for components without digits.
+    """
     parts = []
     for piece in text.split(".")[:3]:
         digits = "".join(ch for ch in piece if ch.isdigit())
@@ -76,7 +82,14 @@ def version_tuple(text: str) -> tuple[int, ...]:
 
 
 def looks_like_placeholder(value: str) -> bool:
-    """Detect values copied unchanged from .env.example."""
+    """Detect values copied unchanged from .env.example.
+
+    Args:
+        value: Configuration value to check.
+
+    Returns:
+        True if the value contains a known placeholder marker.
+    """
     return any(marker in value for marker in PLACEHOLDER_MARKERS)
 
 
@@ -86,7 +99,14 @@ def looks_like_placeholder(value: str) -> bool:
 
 
 def check_python() -> str:
-    """Require Python 3.11 or newer."""
+    """Require Python 3.11 or newer.
+
+    Returns:
+        The running Python version.
+
+    Raises:
+        CheckFailed: If the running Python version is too old.
+    """
     found = sys.version_info[:3]
     if found < MIN_PYTHON:
         raise CheckFailed(
@@ -96,7 +116,14 @@ def check_python() -> str:
 
 
 def check_locus() -> str:
-    """Require locus-sdk 6.x, the version the demos are written for."""
+    """Require locus-sdk 6.x, the version the demos are written for.
+
+    Returns:
+        The installed Locus SDK version.
+
+    Raises:
+        CheckFailed: If the package is missing or has a different major version.
+    """
     try:
         version = metadata.version("locus-sdk")
     except metadata.PackageNotFoundError as exc:
@@ -109,7 +136,14 @@ def check_locus() -> str:
 
 
 def check_oci_sdk() -> str:
-    """Require an OCI SDK recent enough to include GenAI Sandboxes."""
+    """Require an OCI SDK recent enough to include GenAI Sandboxes.
+
+    Returns:
+        The installed OCI SDK version with a note about Sandboxes support.
+
+    Raises:
+        CheckFailed: If the OCI SDK is missing or older than the minimum version.
+    """
     try:
         version = metadata.version("oci")
     except metadata.PackageNotFoundError as exc:
@@ -127,7 +161,14 @@ def check_oci_sdk() -> str:
 
 
 def check_imports() -> str:
-    """Import every module the demos use, without touching OCI."""
+    """Import the demo dependencies locally.
+
+    Returns:
+        A summary of the dependencies that imported successfully.
+
+    Raises:
+        CheckFailed: If a required module cannot be imported.
+    """
     modules = (
         "dotenv",
         "locus.harness",
@@ -147,7 +188,14 @@ def check_imports() -> str:
 
 
 def check_env_file() -> str:
-    """Load .env; real environment variables take precedence."""
+    """Load .env with existing environment variables taking precedence.
+
+    Returns:
+        A confirmation that the environment file was loaded.
+
+    Raises:
+        CheckFailed: If .env is missing.
+    """
     if not ENV_FILE.is_file():
         raise CheckFailed("No .env file. Create it with: cp .env.example .env")
     from dotenv import load_dotenv  # noqa: PLC0415
@@ -161,7 +209,14 @@ def check_env_file() -> str:
 
 
 def check_project_id() -> str:
-    """Validate the shape of PROJECT_ID without printing it."""
+    """Validate the shape of PROJECT_ID without printing it.
+
+    Returns:
+        A confirmation that PROJECT_ID has the expected OCID prefix.
+
+    Raises:
+        CheckFailed: If PROJECT_ID is empty, a placeholder, or has the wrong prefix.
+    """
     value = ctx.settings["PROJECT_ID"]
     if not value:
         raise CheckFailed("PROJECT_ID is empty. Set it in .env.")
@@ -176,7 +231,14 @@ def check_project_id() -> str:
 
 
 def check_model_id() -> str:
-    """Validate MODEL_ID without printing it."""
+    """Validate MODEL_ID without printing it.
+
+    Returns:
+        A confirmation that MODEL_ID is set to a raw model ID.
+
+    Raises:
+        CheckFailed: If MODEL_ID is empty, a placeholder, or starts with "oci:".
+    """
     value = ctx.settings["MODEL_ID"]
     if not value:
         raise CheckFailed("MODEL_ID is empty. Set it in .env (needed by the agent).")
@@ -190,7 +252,15 @@ def check_model_id() -> str:
 
 
 def check_oci_profile() -> str:
-    """Validate the DEFAULT profile and its private key file."""
+    """Validate the DEFAULT profile and its private key file.
+
+    Returns:
+        A confirmation that the profile and private key were found and validated.
+
+    Raises:
+        CheckFailed: If the config, profile, or key file is missing or the
+            profile is invalid.
+    """
     oci = ctx.oci
     try:
         config = oci.config.from_file(profile_name=PROFILE)
@@ -215,7 +285,14 @@ def check_oci_profile() -> str:
 
 
 def check_input_file() -> str:
-    """Ensure the agent's input holds one integer per line."""
+    """Ensure the agent's input holds one integer per line.
+
+    Returns:
+        The number of integers in the input file.
+
+    Raises:
+        CheckFailed: If the file is missing, empty, or contains a non-integer line.
+    """
     if not INPUT_FILE.is_file():
         raise CheckFailed(f"{INPUT_FILE.relative_to(ROOT)} is missing.")
     lines = INPUT_FILE.read_text(encoding="utf-8").splitlines()
@@ -232,7 +309,14 @@ def check_input_file() -> str:
 
 
 def check_port() -> str:
-    """Ensure the agent server can bind to 127.0.0.1:8000."""
+    """Ensure the agent server can bind to 127.0.0.1:8000.
+
+    Returns:
+        A confirmation that the server address is available.
+
+    Raises:
+        CheckFailed: If the socket cannot bind to the server address.
+    """
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         try:
             sock.bind((HOST, PORT))
@@ -245,7 +329,14 @@ def check_port() -> str:
 
 
 def check_curl() -> str:
-    """Ensure curl is available for the HTTP requests in the docs."""
+    """Ensure curl is available for the HTTP requests in the docs.
+
+    Returns:
+        The location of the curl executable.
+
+    Raises:
+        CheckFailed: If curl cannot be found on PATH.
+    """
     path = shutil.which("curl")
     if path is None:
         raise CheckFailed("curl not found; it is used to call the agent server.")
@@ -258,7 +349,14 @@ def check_curl() -> str:
 
 
 def explain(exc: Exception) -> str:
-    """Summarize an OCI ServiceError (or any error) in one line."""
+    """Summarize an error in one line.
+
+    Args:
+        exc: The exception to summarize, which may carry an OCI status and code.
+
+    Returns:
+        The first line of the error summary, limited to 220 characters.
+    """
     status = getattr(exc, "status", None)
     code = getattr(exc, "code", None)
     message = getattr(exc, "message", None) or str(exc)
@@ -267,7 +365,14 @@ def explain(exc: Exception) -> str:
 
 
 def check_oci_auth() -> str:
-    """Make one signed, read-only Identity call with the API key."""
+    """Make one signed, read-only Identity call with the API key.
+
+    Returns:
+        A confirmation that authentication succeeded in the configured region.
+
+    Raises:
+        CheckFailed: If the Identity client cannot authenticate the request.
+    """
     oci = ctx.oci
     try:
         client = oci.identity.IdentityClient(ctx.oci_config, timeout=(10, 30))
@@ -278,7 +383,15 @@ def check_oci_auth() -> str:
 
 
 def check_project() -> str:
-    """Read the Generative AI project in Frankfurt."""
+    """Read the Generative AI project in Frankfurt.
+
+    Returns:
+        A confirmation that the project is reachable, including its state if known.
+
+    Raises:
+        CheckFailed: If the project cannot be read or its reported state is
+            other than ACTIVE.
+    """
     oci = ctx.oci
     try:
         client = oci.generative_ai.GenerativeAiClient(ctx.oci_config, timeout=(10, 30))
@@ -295,7 +408,15 @@ def check_project() -> str:
 
 
 def check_sandbox_api() -> str:
-    """List the project's sandboxes: read-only, nothing is created."""
+    """Check sandbox permissions with a read-only list request.
+
+    Returns:
+        A confirmation that the API is reachable and the count of running
+        sandboxes in the returned page.
+
+    Raises:
+        CheckFailed: If the client cannot list the project's sandboxes.
+    """
     from oci.generative_ai_sandbox import GenerativeAiSandboxClient  # noqa: PLC0415
 
     try:
@@ -318,13 +439,21 @@ def check_sandbox_api() -> str:
 
 
 def check_model() -> str:
-    """Send one short prompt through OCI Responses (a few tokens)."""
+    """Send one short prompt through OCI Responses.
+
+    Returns:
+        A confirmation that the configured model answered.
+
+    Raises:
+        CheckFailed: If the model request or client cleanup fails.
+    """
     import asyncio  # noqa: PLC0415
 
     from locus.core.messages import Message  # noqa: PLC0415
     from locus.models.providers.oci import OCIResponsesModel  # noqa: PLC0415
 
     async def ping() -> None:
+        """Send a readiness prompt and close the model client."""
         model = OCIResponsesModel(
             model=ctx.settings["MODEL_ID"],
             region=REGION,
@@ -381,8 +510,14 @@ CHECKS: dict[str, Check] = {
 
 
 def main() -> int:
-    """Run the checks in order and print a summary."""
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    """Run the checks in order and print a summary.
+
+    Returns:
+        Zero if all executed checks passed, or one if any check failed.
+    """
+    parser = argparse.ArgumentParser(
+        description="Check every prerequisite of the demos, one by one, before using OCI resources."
+    )
     parser.add_argument(
         "--offline", action="store_true", help="run local checks only (no network)"
     )

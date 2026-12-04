@@ -1,4 +1,9 @@
-"""Readable wrappers around the Locus OCI sandbox operations."""
+"""
+Author: L. Saetta
+Date last modified: 2026-12-04
+License: MIT
+Description: Expose the OCI sandbox lifecycle and operations as Locus tools.
+"""
 
 from pathlib import Path, PurePosixPath
 
@@ -64,13 +69,14 @@ class SandboxSession:
         return str(candidate)
 
     def create_sandbox(self) -> str:
-        """Create a Python 3.11 sandbox and prepare its input; call this tool first.
+        """Create a Python 3.11 sandbox and prepare its input. Call this tool first.
 
         Returns:
             A confirmation containing the sandbox ID and any prepared input path.
 
         Raises:
             RuntimeError: If this session's sandbox has already been closed.
+            OSError: If the local input file cannot be read.
         """
         if self._closed:
             raise RuntimeError("This run's sandbox has already been closed.")
@@ -105,6 +111,10 @@ class SandboxSession:
 
         Returns:
             A confirmation containing the uploaded path.
+
+        Raises:
+            ValueError: If the path is outside /workspace or contains '..'.
+            RuntimeError: If there is no active sandbox.
         """
         path = self._workspace_path(path)
         backend = self._active_backend()
@@ -120,6 +130,10 @@ class SandboxSession:
 
         Returns:
             The file contents, replacing invalid UTF-8 characters.
+
+        Raises:
+            ValueError: If the path is outside /workspace or contains '..'.
+            RuntimeError: If there is no active sandbox.
         """
         path = self._workspace_path(path)
         backend = self._active_backend()
@@ -137,7 +151,7 @@ class SandboxSession:
 
         Raises:
             TimeoutError: If the command exceeds its timeout.
-            RuntimeError: If the command exits with a nonzero status.
+            RuntimeError: If there is no active sandbox or the command fails.
         """
         backend = self._active_backend()
         print(f"▶ Running sandbox command: {command}", flush=True)
