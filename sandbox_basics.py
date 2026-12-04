@@ -18,7 +18,9 @@ CALCULATION_SCRIPT = """\
 from pathlib import Path
 
 text = Path("/workspace/numbers.txt").read_text(encoding="utf-8")
+# read one by one the lines
 numbers = [int(line) for line in text.splitlines()]
+# compute the sum and print
 print(f"Sum calculated inside the sandbox: {sum(numbers)}")
 """
 
