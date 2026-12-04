@@ -1,15 +1,16 @@
 # Give your agent a computer: OCI Locus + OCI Sandboxes
 
-> An LLM that *says* the answer is 60 is guessing.
-> An agent that reads the file, writes a script, runs it in an isolated
-> cloud machine and quotes the output is *showing its work*.
+> A language model will tell you the sum of numbers it has never read.
+> Give it a disposable Linux machine and it can do better: open the file,
+> write the code, run it, and hand you the output as evidence.
+> Then the machine is gone.
 
 This repository is the companion code for an article about two things:
 
-- **[OCI Locus](https://github.com/oracle/locus)**, Oracle's Python framework
+- **[OCI Locus](https://locusagents.ai/)**, Oracle's Python framework
   for building agents: models, tools, the agent loop and an HTTP server in one
   SDK.
-- **OCI Generative AI Sandboxes**: short-lived, isolated Linux runtimes
+- **[OCI Generative AI Sandboxes](https://docs.oracle.com/en-us/iaas/Content/generative-ai/sandboxes.htm)**: short-lived, isolated Linux runtimes
   where an agent can run code it wrote, without touching your laptop or
   your servers.
 
@@ -188,8 +189,10 @@ python -m pylint *.py tests/*.py
 
 ## References
 
-- [Oracle Locus on GitHub](https://github.com/oracle/locus) ·
-  [documentation](https://locusagents.ai/)
+- [Oracle Locus documentation](https://locusagents.ai/) ·
+  [source on GitHub](https://github.com/oracle/locus)
+- [OCI Generative AI Sandboxes documentation](https://docs.oracle.com/en-us/iaas/Content/generative-ai/sandboxes.htm) ·
+  [regions](https://docs.oracle.com/en-us/iaas/Content/generative-ai/sandbox-regions.htm)
 - [OCI sandbox backend in Locus](https://locusagents.ai/harness/oci-sandbox/)
 - [OCI models in Locus](https://locusagents.ai/how-to/oci-models/)
 - [Locus AgentServer](https://locusagents.ai/concepts/server/)
