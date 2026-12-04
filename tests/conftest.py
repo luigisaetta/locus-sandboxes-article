@@ -16,6 +16,8 @@ from locus.harness import OCISandboxBackend
 
 import demo_config
 import preflight
+import sandbox_agent_server
+import sandbox_basics
 
 # Every variable the demos read. Offline tests start with none of them set.
 DEMO_VARIABLES = (
@@ -40,7 +42,8 @@ def isolated_configuration(
     """Hide the developer's shell variables and .env from every offline test.
 
     The environment is restored after each test, including variables that
-    load_dotenv added. Tests marked live keep the real configuration.
+    load_dotenv added. Downloaded files go to tmp_path/output instead of the
+    repository's output folder. Tests marked live keep the real configuration.
 
     Args:
         request: The running test, used to detect the live marker.
@@ -59,6 +62,8 @@ def isolated_configuration(
         # demo_config reads tmp_path/.env, which exists only if a test writes it.
         monkeypatch.setattr(demo_config, "ENV_FILE", tmp_path / ".env")
         monkeypatch.setattr(preflight, "ctx", preflight.Context())
+        for module in (sandbox_basics, sandbox_agent_server):
+            monkeypatch.setattr(module, "OUTPUT_DIR", tmp_path / "output")
         yield
 
 

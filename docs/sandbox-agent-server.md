@@ -1,10 +1,11 @@
 # `sandbox_agent_server.py`: an agent that shows its work
 
 Demo 1 ran a script that a human wrote. Here, an LLM writes the script. The
-model receives five sandbox tools and a goal, but not the data. It has to
-open the file in the sandbox, decide what code to write, upload it, run it,
-and report what the sandbox printed. The whole agent is published as an HTTP
-service, with JSON and live-streamed responses.
+model receives six sandbox tools and a request about the expense report, but
+not the data. It has to look at the file inside the sandbox, decide what code
+to write, upload it, run it (and fix it if it fails), download the file it
+produced, and report what the sandbox printed. The whole agent is published
+as an HTTP service, with JSON and live-streamed responses.
 
 The model can run on **OCI Generative AI** or directly on **OpenAI**. You
 choose with one setting. The sandbox is always on OCI.
@@ -19,7 +20,7 @@ server = AgentServer(agent=SandboxAnalysisAgent(...))   # /invoke · /stream · 
 
 `create_model` returns an `OCIResponsesModel` or an `OpenAIModel` (see
 [Choosing the model provider](#choosing-the-model-provider)). The `Agent`
-line does not change. `session.tools()` is a list of `tool(method)` wrappers around the five
+line does not change. `session.tools()` is a list of `tool(method)` wrappers around the six
 methods of [`SandboxSession`](../sandbox_tools.py). Their type hints and
 docstrings become the tool schemas the model reads.
 
@@ -65,7 +66,7 @@ Stop it with `Ctrl+C`.
 ### `/invoke`: one JSON answer
 
 ```bash
-curl -sS http://127.0.0.1:8000/invoke -H 'Content-Type: application/json' -d '{"prompt":"Analyze /workspace/numbers.txt in the sandbox and calculate the sum of the numbers it contains. Report the values you read and include the Python execution output as evidence."}'
+curl -sS http://127.0.0.1:8000/invoke -H 'Content-Type: application/json' -d '{"prompt":"Summarize the expenses in /workspace/expenses.csv: total per category, the overall total, and the largest single expense. Save the totals per category as /workspace/summary.csv and download it."}'
 ```
 
 The request blocks until the run is complete and the sandbox is deleted.
@@ -79,20 +80,33 @@ The response contains:
 | `iterations`, `tool_calls` | How many model turns and tool calls the run took. |
 | `duration_ms` | Wall-clock time, rounded to whole milliseconds by a small middleware in this demo. |
 
-With the supplied `data/numbers.txt`, the answer reports the values 10, 20
-and 30 and quotes the evidence:
+With the supplied `data/expenses.csv`, the answer is a short report like
+this one, from a real run with `openai.gpt-oss-120b`:
 
 ```text
-Sum calculated inside the sandbox: 60
+| Category | Total |
+|---|---:|
+| Hotel | 5,829.52 |
+| Meals | 5,413.20 |
+| Office | 1,833.96 |
+| Software | 3,230.73 |
+| Training | 4,141.59 |
+| Travel | 9,878.63 |
+| **Overall total** | **30,327.63** |
+
+**Largest single expense:** 1,290.00 — Cloud architecture conference pass
+(Training), dated February 17, 2026.
 ```
 
-The wording, and the script the model writes, vary from run to run. The
-number does not, because it comes from running the script.
+`output/summary.csv` now holds the totals per category on your machine. The
+wording, the order and the script the model writes vary from run to run.
+The numbers do not, because they come from running the script; they match
+the ones demo 1 prints.
 
 ### `/stream`: watch the agent think
 
 ```bash
-curl -sS -N http://127.0.0.1:8000/stream -H 'Content-Type: application/json' -H 'Accept: text/event-stream' -d '{"prompt":"Analyze /workspace/numbers.txt in the sandbox and calculate the sum of the numbers it contains. Report the values you read and include the Python execution output as evidence."}'
+curl -sS -N http://127.0.0.1:8000/stream -H 'Content-Type: application/json' -H 'Accept: text/event-stream' -d '{"prompt":"Summarize the expenses in /workspace/expenses.csv: total per category, the overall total, and the largest single expense. Save the totals per category as /workspace/summary.csv and download it."}'
 ```
 
 The response uses Server-Sent Events. Each `data:` line is one JSON event:
@@ -107,29 +121,35 @@ model triggers. A typical sequence:
 
 ```text
 ▶ Creating sandbox in eu-frankfurt-1…
-▶ Uploading /workspace/numbers.txt…
-▶ Reading /workspace/numbers.txt…
-▶ Running sandbox command: ls -l /workspace/numbers.txt
-▶ Uploading /workspace/calculate.py…
-▶ Running sandbox command: python3 /workspace/calculate.py
+▶ Uploading /workspace/expenses.csv…
+▶ Running sandbox command: head -n 5 /workspace/expenses.csv && wc -l /workspace/expenses.csv
+▶ Uploading /workspace/summarize.py…
+▶ Running sandbox command: python3 /workspace/summarize.py
+▶ Downloading /workspace/summary.csv…
+✓ Saved output/summary.csv
 ▶ Stopping and deleting the sandbox…
 ✓ Sandbox deleted.
 ```
 
 The first upload is made by the application, which places the input file in
-the sandbox. The second upload is the script the model wrote.
+the sandbox. The second upload is the script the model wrote. The model only
+ever sees the first few rows: the totals reach it as the script's output.
 
 ## How a request flows
 
 1. `SandboxAnalysisAgent.run` creates a **fresh** `SandboxSession`, model
    client and `Agent` for this request. Requests share no files or memory.
 2. The model calls `create_sandbox`. The application creates the sandbox and
-   uploads `data/numbers.txt`. The tool returns only the sandbox ID and the
+   uploads `data/expenses.csv`. The tool returns only the sandbox ID and the
    file path, not the contents.
-3. The model calls `read_file` and `run_command` to inspect the input.
-4. It writes `calculate.py`, uploads it with `upload_file`, and runs it with
-   `run_command`.
-5. It calls `close_sandbox` and answers from the observed output.
+3. The model calls `run_command` with `head` and `wc -l` to learn the
+   columns and the size of the file, without pulling all of it into the
+   conversation.
+4. It writes a script, uploads it with `upload_file`, and runs it with
+   `run_command`. If the script fails, the error comes back as the tool
+   result, and the model fixes the script and runs it again.
+5. It calls `download_file` for `summary.csv`, then `close_sandbox`, and
+   answers from the observed output.
 6. A `finally` block closes the sandbox again, which does nothing if it is
    already closed, and closes the model client. Only then is the final event
    released to the HTTP client. A crashed or forgetful model cannot leave a
@@ -141,16 +161,19 @@ the sandbox. The second upload is the script the model wrote.
 | `read_file` | Read a text file under `/workspace`. |
 | `upload_file` | Write a text file under `/workspace`, such as the generated script. |
 | `run_command` | Run a shell command in the sandbox, with a 30-second timeout. |
+| `download_file` | Copy a file from `/workspace` to the local `output/` folder. |
 | `close_sandbox` | Stop and delete the sandbox. |
 
 Tools run sequentially (`tool_execution="sequential"`), and the loop is
 capped at 16 iterations. Paths outside `/workspace` or containing `..` are
-rejected before they reach OCI.
+rejected before they reach OCI. `download_file` keeps only the file name, so
+the model cannot choose where a file lands on your machine. Each run
+overwrites a file of the same name in `output/`.
 
 ## Choosing the model provider
 
 `MODEL_PROVIDER` selects who serves the model. Everything else (the agent,
-the five tools, the sandbox, the HTTP API) stays the same.
+the six tools, the sandbox, the HTTP API) stays the same.
 
 ### Option A: `oci` (default)
 
@@ -190,7 +213,7 @@ OPENAI_API_KEY=your_openai_api_key
 - `OPENAI_API_KEY` is read by the OpenAI client from the environment or
   from `.env`. The demo never prints it. `.env` is ignored by Git.
 - **Data flow.** The system prompt, the request and every tool result,
-  including the contents of `numbers.txt` and the script output, are sent
+  including the rows the model inspects and the script output, are sent
   to OpenAI and leave your OCI tenancy. Use this option only with data
   you are allowed to share with OpenAI.
 
@@ -274,11 +297,17 @@ With `HOST=0.0.0.0`, the server refuses to start without
 
 ## Change the data, or the task
 
-- **New data, no restart.** Edit [`data/numbers.txt`](../data/numbers.txt),
-  one integer per line, and send the request again. Every run uploads the
-  current file, and the model learns the values only through its tools.
-- **New task.** Edit `SYSTEM_PROMPT` in `sandbox_agent_server.py`, for
-  example to ask for the average or the maximum, and restart the server.
+- **New data, no restart.** Edit [`data/expenses.csv`](../data/expenses.csv),
+  keeping the columns `date,category,description,amount`, and send the
+  request again. Every run uploads the current file, and the model learns
+  the values only through its tools.
+- **New question, no restart.** The task is in the request, not in the
+  code. Ask something else about the same file, for example: "Total per
+  month, and the three largest Meals expenses. Save the monthly totals as
+  /workspace/monthly.csv and download it."
+- **New way of working.** `SYSTEM_PROMPT` in `sandbox_agent_server.py` sets
+  the workflow the agent follows: explore, write a script, run it, download,
+  close. Edit it and restart the server.
 
 ## Errors
 

@@ -2,7 +2,7 @@
 Author: L. Saetta
 Date last modified: 2026-12-04
 License: MIT
-Description: Test the real Locus tool loop and HTTP server with a scripted model and mocked OCI.
+Description: Test the expense agent's tool loop and HTTP server with a scripted model.
 """
 
 import json
@@ -24,6 +24,10 @@ from tests.helpers import (
     OpenAIClosableModel,
     make_settings,
 )
+
+# What the summary script prints and writes in the sandbox, for these tests.
+SCRIPT_OUTPUT = b"Travel        9878.63\nTOTAL        30327.63\n"
+SUMMARY = b"category,total\nTravel,9878.63\n"
 
 
 def command_result(output: bytes) -> SimpleNamespace:
@@ -50,28 +54,28 @@ async def run_agent(settings: dict[str, str]) -> None:
 
 @pytest.mark.parametrize("explicit_close", [True, False])
 async def test_analysis_and_cleanup_over_http(sandbox, explicit_close) -> None:
-    """Return the observed sum and clean up with or without an explicit close."""
-    sandbox.backend.read_bytes.return_value = b"10\n20\n30\n"
+    """Report the script's results, download the summary, and always clean up."""
+    sandbox.backend.read_bytes.return_value = SUMMARY
     sandbox.backend.exec.side_effect = [
-        command_result(b"numbers.txt\n"),
-        command_result(b"Sum calculated inside the sandbox: 60\n"),
+        command_result(b"date,category,description,amount\n"),
+        command_result(SCRIPT_OUTPUT),
     ]
     turns = [
         tool_call("create_sandbox"),
-        tool_call("read_file", path="/workspace/numbers.txt"),
-        tool_call("run_command", command="ls -l /workspace/numbers.txt"),
+        tool_call("run_command", command="head -n 5 /workspace/expenses.csv"),
         tool_call(
             "upload_file",
             arguments={
-                "path": "/workspace/calculate.py",
-                "content": sandbox_basics.CALCULATION_SCRIPT,
+                "path": "/workspace/summarize.py",
+                "content": sandbox_basics.SUMMARY_SCRIPT,
             },
         ),
-        tool_call("run_command", command="python3 /workspace/calculate.py"),
+        tool_call("run_command", command="python3 /workspace/summarize.py"),
+        tool_call("download_file", path="/workspace/summary.csv"),
     ]
     if explicit_close:
         turns.append(tool_call("close_sandbox"))
-    turns.append(text("The observed sum is 60."))
+    turns.append(text("Travel leads with 9878.63; the total is 30327.63."))
     model = ClosableModel(turns)
 
     with patch.object(
@@ -88,26 +92,27 @@ async def test_analysis_and_cleanup_over_http(sandbox, explicit_close) -> None:
     assert response.status_code == 200
     payload = response.json()
     assert payload["success"]
-    assert "60" in payload["message"]
+    assert "30327.63" in payload["message"]
     assert isinstance(payload["duration_ms"], int)
     assert payload["tool_calls"] == (6 if explicit_close else 5)
-    # The demo uploads the input itself; the model writes only the script.
+    # The application uploads the input; the model writes only the script.
     sandbox.backend.write_bytes.assert_any_call(
-        "/workspace/numbers.txt", b"10\n20\n30\n"
+        "/workspace/expenses.csv", sandbox_agent_server.INPUT_FILE.read_bytes()
     )
     sandbox.backend.write_bytes.assert_any_call(
-        "/workspace/calculate.py", sandbox_basics.CALCULATION_SCRIPT.encode("utf-8")
+        "/workspace/summarize.py", sandbox_basics.SUMMARY_SCRIPT.encode("utf-8")
     )
+    assert (sandbox_agent_server.OUTPUT_DIR / "summary.csv").read_bytes() == SUMMARY
     sandbox.backend.close.assert_called_once()
     assert sandbox.create.call_args.kwargs["region"] == TEST_REGION
     assert model.closed
-    # The model learns the numbers only by reading the file in the sandbox.
+    # The model learns the results only from the script run in the sandbox.
     initial_prompt = "\n".join(
         message.content or "" for message in model.received_messages[0]
     )
-    for value in ("10", "20", "30", "60"):
+    for value in ("Travel", "9878.63", "30327.63"):
         assert value not in initial_prompt
-    assert "Sum calculated inside the sandbox: 60" in str(model.received_messages)
+    assert "TOTAL" in str(model.received_messages)
     factory.assert_called_once_with(
         model="test-model",
         region=TEST_REGION,

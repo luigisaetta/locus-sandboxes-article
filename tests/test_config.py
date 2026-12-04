@@ -170,7 +170,7 @@ def test_invalid_model_provider(env_file, provider_line, error, check) -> None:
 def test_region_is_read_from_dotenv(env_file, sandbox) -> None:
     """Fill in the region from .env for the direct demo, server, and preflight."""
     env_file(f'PROJECT_ID=test-project\nREGION=" {TEST_REGION} "\n')
-    sandbox.backend.read_bytes.return_value = b"10\n20\n30\n"
+    sandbox.backend.read_bytes.return_value = b"category,total\nTravel,10.00\n"
     sandbox.backend.exec.return_value = Mock(
         output=b"60\n", timed_out=False, exit_code=0
     )
@@ -180,6 +180,9 @@ def test_region_is_read_from_dotenv(env_file, sandbox) -> None:
 
     assert sandbox.create.call_args.kwargs["region"] == TEST_REGION
     assert sandbox.create.call_args.kwargs["auth_type"] == "api_key"
+    # Demo 1 saves the summary that the script wrote inside the sandbox.
+    summary = sandbox_basics.OUTPUT_DIR / "summary.csv"
+    assert summary.read_bytes() == b"category,total\nTravel,10.00\n"
     preflight.check_env_file()
     preflight.check_region()
     preflight.ctx.oci = Mock()

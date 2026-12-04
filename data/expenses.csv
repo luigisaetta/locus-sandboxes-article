@@ -1,0 +1,201 @@
+date,category,description,amount
+2026-01-05,Meals,Team dinner,114.12
+2026-01-06,Meals,Client lunch,111.62
+2026-01-06,Meals,Client lunch,148.81
+2026-01-06,Training,Certification exam,298.08
+2026-01-06,Travel,Airport parking,68.89
+2026-01-07,Meals,Coffee meeting,65.82
+2026-01-08,Meals,Breakfast,45.22
+2026-01-08,Meals,Client lunch,41.23
+2026-01-08,Meals,Coffee meeting,38.22
+2026-01-08,Travel,Taxi,249.47
+2026-01-08,Hotel,"Hotel, two nights",346.03
+2026-01-09,Training,Online course,288.23
+2026-01-10,Office,Printer paper,44.03
+2026-01-10,Meals,Breakfast,88.98
+2026-01-11,Office,Printer paper,12.91
+2026-01-11,Travel,Train ticket,272.98
+2026-01-11,Software,Design tool subscription,85.54
+2026-01-11,Travel,Airport parking,135.44
+2026-01-11,Hotel,"Hotel, two nights",372.61
+2026-01-11,Meals,Team dinner,30.68
+2026-01-12,Meals,Team dinner,132.91
+2026-01-12,Hotel,Conference hotel,312.04
+2026-01-13,Meals,Coffee meeting,106.43
+2026-01-13,Meals,Lunch on site,82.75
+2026-01-14,Meals,Lunch on site,130.82
+2026-01-14,Office,Printer paper,24.92
+2026-01-15,Office,Printer paper,89.44
+2026-01-16,Hotel,"Hotel, two nights",123.53
+2026-01-16,Office,Notebooks,106.51
+2026-01-17,Office,Printer paper,80.34
+2026-01-17,Meals,Client lunch,89.72
+2026-01-18,Travel,Airport parking,52.95
+2026-01-18,Meals,Breakfast,135.93
+2026-01-18,Software,Cloud credits,74.84
+2026-01-18,Software,API usage,298.07
+2026-01-18,Meals,Lunch on site,41.26
+2026-01-19,Software,Cloud credits,217.80
+2026-01-19,Meals,Breakfast,141.57
+2026-01-19,Travel,Train ticket,316.45
+2026-01-19,Meals,Team dinner,154.64
+2026-01-20,Travel,Car rental,71.60
+2026-01-21,Meals,Breakfast,141.89
+2026-01-22,Training,Workshop ticket,246.90
+2026-01-22,Meals,Lunch on site,35.89
+2026-01-22,Meals,Lunch on site,35.62
+2026-01-23,Software,IDE license,27.16
+2026-01-24,Hotel,"Hotel, one night",377.38
+2026-01-24,Travel,Airport parking,32.48
+2026-01-24,Travel,Flight,43.82
+2026-01-26,Office,Desk lamp,61.36
+2026-01-26,Software,IDE license,105.08
+2026-01-27,Travel,Airport parking,48.18
+2026-01-28,Meals,Client lunch,98.45
+2026-01-28,Meals,Team dinner,40.89
+2026-01-29,Travel,Taxi,66.06
+2026-01-29,Training,Certification exam,140.22
+2026-01-30,Meals,Team dinner,64.83
+2026-01-30,Software,Design tool subscription,142.87
+2026-01-30,Software,Design tool subscription,153.47
+2026-01-30,Training,Online course,298.16
+2026-02-01,Travel,Taxi,338.73
+2026-02-01,Travel,Taxi,283.49
+2026-02-02,Office,Monitor cable,99.09
+2026-02-02,Travel,Car rental,296.10
+2026-02-03,Training,Online course,201.43
+2026-02-03,Meals,Breakfast,127.75
+2026-02-04,Meals,Lunch on site,26.22
+2026-02-04,Office,Monitor cable,117.29
+2026-02-04,Training,Workshop ticket,173.48
+2026-02-05,Travel,Flight,203.83
+2026-02-05,Meals,Team dinner,17.73
+2026-02-05,Office,USB hub,73.78
+2026-02-05,Travel,Train ticket,160.18
+2026-02-06,Office,Printer paper,59.61
+2026-02-06,Travel,Taxi,85.45
+2026-02-07,Office,USB hub,92.86
+2026-02-07,Hotel,"Hotel, one night",292.57
+2026-02-07,Hotel,"Hotel, two nights",133.61
+2026-02-07,Travel,Flight,315.97
+2026-02-07,Travel,Flight,251.40
+2026-02-08,Travel,Train ticket,262.87
+2026-02-08,Meals,Breakfast,24.96
+2026-02-08,Software,Design tool subscription,291.36
+2026-02-08,Software,Design tool subscription,94.46
+2026-02-09,Travel,Taxi,275.88
+2026-02-10,Software,API usage,240.48
+2026-02-10,Travel,Airport parking,102.67
+2026-02-10,Travel,Flight,127.23
+2026-02-10,Travel,Car rental,210.44
+2026-02-10,Travel,Taxi,300.60
+2026-02-12,Office,USB hub,118.16
+2026-02-12,Office,USB hub,41.26
+2026-02-12,Meals,Client lunch,159.08
+2026-02-13,Office,Monitor cable,12.60
+2026-02-13,Meals,Team dinner,41.88
+2026-02-14,Travel,Train ticket,38.16
+2026-02-14,Hotel,"Hotel, two nights",273.83
+2026-02-15,Hotel,"Hotel, one night",229.14
+2026-02-16,Office,Printer paper,64.61
+2026-02-16,Training,Workshop ticket,174.88
+2026-02-17,Training,Cloud architecture conference pass,1290.00
+2026-02-19,Meals,Lunch on site,70.49
+2026-02-19,Travel,Taxi,320.90
+2026-02-20,Meals,Coffee meeting,37.23
+2026-02-20,Meals,Team dinner,64.27
+2026-02-20,Travel,Train ticket,379.37
+2026-02-21,Meals,Lunch on site,144.74
+2026-02-21,Office,Notebooks,23.98
+2026-02-22,Travel,Flight,265.44
+2026-02-22,Hotel,"Hotel, two nights",316.84
+2026-02-22,Office,Desk lamp,113.33
+2026-02-23,Travel,Taxi,390.46
+2026-02-23,Meals,Coffee meeting,36.89
+2026-02-25,Software,Design tool subscription,33.71
+2026-02-25,Travel,Train ticket,84.18
+2026-02-25,Meals,Breakfast,50.35
+2026-02-25,Meals,Breakfast,92.27
+2026-02-25,Hotel,"Hotel, one night",138.53
+2026-02-25,Meals,Team dinner,135.76
+2026-02-26,Meals,Team dinner,22.34
+2026-02-26,Meals,Coffee meeting,121.92
+2026-02-26,Software,IDE license,70.83
+2026-02-26,Office,Monitor cable,36.42
+2026-02-27,Meals,Coffee meeting,93.91
+2026-02-27,Travel,Car rental,381.75
+2026-02-27,Office,USB hub,91.22
+2026-02-27,Travel,Car rental,60.43
+2026-02-27,Travel,Airport parking,257.64
+2026-02-28,Software,IDE license,138.20
+2026-02-28,Office,Monitor cable,111.90
+2026-02-28,Meals,Coffee meeting,9.47
+2026-02-28,Office,USB hub,56.83
+2026-02-28,Meals,Coffee meeting,58.28
+2026-03-01,Travel,Train ticket,227.01
+2026-03-02,Meals,Team dinner,85.70
+2026-03-02,Training,Workshop ticket,375.82
+2026-03-03,Travel,Airport parking,206.90
+2026-03-04,Meals,Client lunch,152.98
+2026-03-04,Meals,Breakfast,149.21
+2026-03-05,Meals,Coffee meeting,46.21
+2026-03-05,Travel,Airport parking,263.35
+2026-03-06,Travel,Car rental,122.20
+2026-03-06,Travel,Train ticket,244.72
+2026-03-07,Office,Desk lamp,55.66
+2026-03-08,Hotel,"Hotel, one night",254.07
+2026-03-08,Hotel,"Hotel, one night",209.71
+2026-03-08,Software,Cloud credits,238.52
+2026-03-08,Meals,Lunch on site,128.53
+2026-03-12,Software,API usage,28.47
+2026-03-12,Meals,Breakfast,101.62
+2026-03-12,Meals,Team dinner,21.01
+2026-03-12,Meals,Lunch on site,76.48
+2026-03-13,Travel,Train ticket,258.78
+2026-03-13,Meals,Team dinner,16.65
+2026-03-13,Software,IDE license,231.06
+2026-03-13,Meals,Coffee meeting,98.51
+2026-03-14,Software,IDE license,331.18
+2026-03-14,Office,Monitor cable,20.64
+2026-03-14,Hotel,"Hotel, two nights",372.07
+2026-03-15,Meals,Lunch on site,41.51
+2026-03-15,Hotel,"Hotel, one night",135.82
+2026-03-15,Meals,Lunch on site,71.20
+2026-03-16,Hotel,"Hotel, two nights",339.67
+2026-03-16,Meals,Team dinner,48.29
+2026-03-16,Travel,Flight,254.55
+2026-03-16,Hotel,"Hotel, one night",221.79
+2026-03-16,Hotel,"Hotel, one night",184.64
+2026-03-17,Travel,Airport parking,123.62
+2026-03-17,Software,API usage,62.77
+2026-03-18,Office,Notebooks,30.24
+2026-03-18,Hotel,Conference hotel,103.00
+2026-03-19,Software,API usage,91.70
+2026-03-19,Office,Monitor cable,87.89
+2026-03-20,Meals,Lunch on site,63.02
+2026-03-20,Travel,Airport parking,281.19
+2026-03-20,Hotel,"Hotel, two nights",234.61
+2026-03-21,Travel,Flight,58.96
+2026-03-21,Meals,Coffee meeting,98.71
+2026-03-21,Meals,Lunch on site,54.42
+2026-03-22,Software,IDE license,273.16
+2026-03-22,Hotel,Conference hotel,354.63
+2026-03-23,Office,Notebooks,98.01
+2026-03-23,Meals,Team dinner,82.21
+2026-03-24,Training,Online course,231.62
+2026-03-24,Meals,Client lunch,152.03
+2026-03-25,Meals,Breakfast,22.19
+2026-03-25,Office,USB hub,9.07
+2026-03-26,Travel,Train ticket,110.03
+2026-03-26,Meals,Team dinner,49.74
+2026-03-27,Hotel,Conference hotel,259.30
+2026-03-27,Hotel,"Hotel, two nights",244.10
+2026-03-27,Travel,Taxi,325.86
+2026-03-27,Training,Certification exam,332.63
+2026-03-27,Training,Certification exam,90.14
+2026-03-28,Meals,Lunch on site,29.72
+2026-03-28,Meals,Team dinner,146.08
+2026-03-29,Travel,Train ticket,321.20
+2026-03-30,Travel,Flight,328.77
+2026-03-30,Meals,Client lunch,150.72
+2026-03-30,Meals,Team dinner,72.62

@@ -44,7 +44,7 @@ you can chain it: `python preflight.py && python sandbox_basics.py`.
 | 11 | `OCI_AUTH_TYPE` | It is `api_key` (default), `instance_principal`, `resource_principal` or `oke_workload_identity`. |
 | 12 | `COMPARTMENT_ID` | With a principal and `oci`: it is a compartment or tenancy OCID. Otherwise *not needed*. |
 | 13 | OCI profile | With `api_key`: `~/.oci/config` has a valid `OCI_PROFILE` profile (default `DEFAULT`) and its `key_file` exists. With a principal: *not needed*. |
-| 14 | Agent input file | `data/numbers.txt` holds one integer per line. |
+| 14 | Expense report | `data/expenses.csv` has the columns `date,category,description,amount` and a numeric amount on every row. |
 | 15 | `HOST` and `PORT` | `PORT` is a number and `HOST:PORT` (default `127.0.0.1:8000`) is free for the agent server. |
 | 16 | `LOCUS_SERVER_API_KEY` | Required when `HOST` is not localhost, such as `0.0.0.0` in a container. Optional on localhost. |
 | 17 | curl | `curl` is on the `PATH`. |
@@ -63,7 +63,7 @@ principal. With `openai`, it needs `OPENAI_API_KEY` (10). The sandbox checks
 (13, 18–20) run in both cases, because the sandbox is always on OCI. A check
 marked *not needed* never blocks the checks after it.
 
-Demo 1 has no model. It needs checks 1–7, 11, 13 and 18–20. Demo 2 needs every
+Demo 1 has no model. It needs checks 1–7, 11, 13, 14 and 18–20. Demo 2 needs every
 check that applies to its configuration.
 
 ## Output
@@ -89,7 +89,7 @@ All green, on a laptop with the defaults (`MODEL_PROVIDER=oci`, `OCI_AUTH_TYPE=a
   ✓ [11/21] OCI_AUTH_TYPE  api_key: signs with a ~/.oci/config profile
   – [12/21] COMPARTMENT_ID  not needed with OCI_AUTH_TYPE=api_key
   ✓ [13/21] OCI profile  ~/.oci/config [DEFAULT] is valid; private key found
-  ✓ [14/21] Agent input file  data/numbers.txt holds 3 integers
+  ✓ [14/21] Expense report  data/expenses.csv holds 200 expenses in 6 categories
   ✓ [15/21] HOST and PORT  127.0.0.1:8000 is free for the agent server
   – [16/21] LOCUS_SERVER_API_KEY  optional while HOST=127.0.0.1
   ✓ [17/21] curl  curl available (/usr/bin/curl)

@@ -2,7 +2,7 @@
 Author: L. Saetta
 Date last modified: 2026-12-04
 License: MIT
-Description: Expose OCI sandbox tools, with region and OCI authentication supplied by the agent.
+Description: Expose one OCI sandbox as Locus tools: create, upload, read, run, download, close.
 """
 
 from pathlib import Path, PurePosixPath
@@ -25,6 +25,7 @@ class SandboxSession:
         auth_type: str = "api_key",
         profile: str = "DEFAULT",
         input_file: Path | None = None,
+        output_dir: Path | None = None,
     ) -> None:
         """Initialize a session without creating cloud resources.
 
@@ -34,15 +35,16 @@ class SandboxSession:
             auth_type: How to authenticate with OCI: "api_key" or a principal.
             profile: ~/.oci/config profile, used only with "api_key".
             input_file: Optional local input to upload into /workspace on creation.
+            output_dir: Optional local folder where download_file saves files.
         """
         self.project_id = project_id
         self.region = region
         # Locus builds the signer: the profile for "api_key", else the principal.
         self.oci_auth = {"auth_type": auth_type, "profile": profile}
         self.input_file = input_file
+        self.output_dir = output_dir
         self._backend: OCISandboxBackend | None = None
         self._closed = False
-        self._input_uploaded = False
 
     def _active_backend(self) -> OCISandboxBackend:
         """Get the backend for an active sandbox.
@@ -103,16 +105,15 @@ class SandboxSession:
                 shape="SMALL",
                 expiration="PT1H",
             )
+            if self.input_file is not None:
+                # The application supplies the data; the model must use tools to see it.
+                self.upload_file(
+                    f"/workspace/{self.input_file.name}",
+                    self.input_file.read_text("utf-8"),
+                )
         message = f"Sandbox ready: {self._backend.sandbox_id}"
         if self.input_file is not None:
-            remote_path = f"/workspace/{self.input_file.name}"
-            if not self._input_uploaded:
-                # The application supplies the data; the model must read it via tools.
-                self.upload_file(
-                    remote_path, self.input_file.read_text(encoding="utf-8")
-                )
-                self._input_uploaded = True
-            message += f". Input file available: {remote_path}"
+            message += f". Input file available: /workspace/{self.input_file.name}"
         return message
 
     def upload_file(self, path: str, content: str) -> str:
@@ -178,6 +179,32 @@ class SandboxSession:
             )
         return output
 
+    def download_file(self, path: str) -> str:
+        """Copy a file from the sandbox workspace to the user's machine.
+
+        Args:
+            path: Absolute source file path under /workspace.
+
+        Returns:
+            A confirmation with the local file name and its size.
+
+        Raises:
+            ValueError: If the path is outside /workspace or contains '..'.
+            RuntimeError: If there is no active sandbox or no output folder.
+        """
+        path = self._workspace_path(path)
+        backend = self._active_backend()
+        if self.output_dir is None:
+            raise RuntimeError("This session has no local output folder.")
+        print(f"▶ Downloading {path}…", flush=True)
+        data = backend.read_bytes(path)
+        # Keep only the file name, so the model cannot choose a local folder.
+        local_file = self.output_dir / PurePosixPath(path).name
+        self.output_dir.mkdir(parents=True, exist_ok=True)
+        local_file.write_bytes(data)
+        print(f"✓ Saved {self.output_dir.name}/{local_file.name}", flush=True)
+        return f"Downloaded {path} ({len(data)} bytes) as {local_file.name}"
+
     def close_sandbox(self) -> str:
         """Stop and delete the sandbox after collecting the analysis results.
 
@@ -196,12 +223,13 @@ class SandboxSession:
         """Wrap this session's methods as tools for a Locus agent.
 
         Returns:
-            The create, upload, read, execute, and close tools for this session.
+            The create, upload, read, execute, download, and close tools.
         """
         return [
             tool(self.create_sandbox),
             tool(self.upload_file),
             tool(self.read_file),
             tool(self.run_command),
+            tool(self.download_file),
             tool(self.close_sandbox),
         ]

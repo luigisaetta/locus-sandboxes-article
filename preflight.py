@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import csv
 import os
 import shutil
 import socket
@@ -23,7 +24,8 @@ from importlib import metadata
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-INPUT_FILE = ROOT / "data" / "numbers.txt"
+INPUT_FILE = ROOT / "data" / "expenses.csv"
+INPUT_COLUMNS = ["date", "category", "description", "amount"]
 MIN_PYTHON = (3, 11)
 MIN_OCI = (2, 189, 0)
 LOCUS_MAJOR = 6
@@ -391,27 +393,36 @@ def check_oci_profile() -> str:
 
 
 def check_input_file() -> str:
-    """Ensure the agent's input holds one integer per line.
+    """Ensure the agent's expense report is a CSV with numeric amounts.
 
     Returns:
-        The number of integers in the input file.
+        The number of expenses and categories in the input file.
 
     Raises:
-        CheckFailed: If the file is missing, empty, or contains a non-integer line.
+        CheckFailed: If the file is missing, has other columns, holds no
+            rows, or contains an amount that is not a number.
     """
+    name = INPUT_FILE.relative_to(ROOT)
     if not INPUT_FILE.is_file():
-        raise CheckFailed(f"{INPUT_FILE.relative_to(ROOT)} is missing.")
-    lines = INPUT_FILE.read_text(encoding="utf-8").splitlines()
-    for number, line in enumerate(lines, start=1):
-        try:
-            int(line)
-        except ValueError as exc:
+        raise CheckFailed(f"{name} is missing.")
+    with INPUT_FILE.open(newline="", encoding="utf-8") as file:
+        reader = csv.DictReader(file)
+        if reader.fieldnames != INPUT_COLUMNS:
             raise CheckFailed(
-                f"data/numbers.txt line {number} is not an integer: {line!r}"
+                f"{name} must have the columns {','.join(INPUT_COLUMNS)}."
+            )
+        rows = list(reader)
+    for line, row in enumerate(rows, start=2):
+        try:
+            float(row["amount"])
+        except (TypeError, ValueError) as exc:
+            raise CheckFailed(
+                f"{name} line {line}: amount is not a number: {row['amount']!r}"
             ) from exc
-    if not lines:
-        raise CheckFailed("data/numbers.txt is empty.")
-    return f"data/numbers.txt holds {len(lines)} integers"
+    if not rows:
+        raise CheckFailed(f"{name} has no expenses.")
+    categories = {row["category"] for row in rows}
+    return f"{name} holds {len(rows)} expenses in {len(categories)} categories"
 
 
 def check_port() -> str:
@@ -666,7 +677,7 @@ CHECKS: dict[str, Check] = {
     "profile": Check(
         "OCI profile", check_oci_profile, ("oci_sdk", "region", "auth_type")
     ),
-    "input": Check("Agent input file", check_input_file),
+    "input": Check("Expense report", check_input_file),
     "port": Check("HOST and PORT", check_port, ("env",)),
     "server_key": Check("LOCUS_SERVER_API_KEY", check_server_key, ("env",)),
     "curl": Check("curl", check_curl),

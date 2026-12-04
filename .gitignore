@@ -31,3 +31,6 @@ build/
 dist/
 *.egg-info/
 *.log
+
+# Files downloaded from the sandbox by the demos
+output/

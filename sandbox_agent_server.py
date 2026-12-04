@@ -2,11 +2,11 @@
 Author: L. Saetta
 Date last modified: 2026-12-04
 License: MIT
-Description: Serve a Locus agent using OCI Sandboxes, configured through environment variables.
+Description: Serve a Locus agent that analyzes an expense report with OCI sandbox tools.
 """
 
 # Start with python sandbox_agent_server.py.
-# Send {"prompt": "Run the demo."} to POST http://127.0.0.1:8000/invoke.
+# Send {"prompt": "Summarize the expenses..."} to POST http://127.0.0.1:8000/invoke.
 # Settings come from environment variables; locally, .env provides them.
 
 import asyncio
@@ -27,22 +27,26 @@ from starlette.middleware.base import RequestResponseEndpoint
 import demo_config
 from sandbox_tools import SandboxSession
 
-INPUT_FILE = Path(__file__).with_name("data") / "numbers.txt"
+ROOT = Path(__file__).parent
+INPUT_FILE = ROOT / "data" / "expenses.csv"
+# Files the agent downloads from the sandbox land here, on your machine.
+OUTPUT_DIR = ROOT / "output"
 
-SYSTEM_PROMPT = """You analyze files using an OCI sandbox and the provided tools.
+SYSTEM_PROMPT = """You analyze data files with an OCI sandbox and the provided tools.
 For every request:
-1. Create a sandbox. The application prepares /workspace/numbers.txt for you.
-2. Read that file and inspect it with `ls -l /workspace/numbers.txt`.
-   Its contents are unknown until you read it. Do not overwrite the input file.
-3. Upload /workspace/calculate.py, a Python script that reads numbers.txt
-   using pathlib, converts each line to an integer, and prints their sum
-   as 'Sum calculated inside the sandbox: <sum>'.
-4. Execute `python3 /workspace/calculate.py` in the sandbox.
-5. Close the sandbox after collecting the evidence.
-Report the input numbers and the sum observed in the command output.
-Never invent a result or calculate it instead of running the sandbox script.
+1. Create a sandbox. The application uploads /workspace/expenses.csv for you.
+2. Learn the file's structure with shell commands such as
+   `head -n 5 /workspace/expenses.csv` and `wc -l /workspace/expenses.csv`.
+   Do not read the whole file into the conversation and do not modify it.
+3. Upload a Python script to /workspace that answers the request using only
+   the standard library (for example the csv module), prints its results,
+   and writes any requested output file under /workspace.
+4. Run the script with python3. If it fails, read the error, fix the
+   script, and run it again.
+5. Download every output file the request asks for, then close the sandbox.
+Report only results printed by the script; never compute them yourself.
 If an operation fails, explain the failure and do not claim success.
-Use the tools in dependency order. All file paths must be under /workspace.
+All sandbox paths must be under /workspace.
 """
 
 
@@ -160,6 +164,7 @@ class SandboxAnalysisAgent:  # pylint: disable=too-few-public-methods
             auth_type=self.settings["OCI_AUTH_TYPE"],
             profile=self.settings["OCI_PROFILE"],
             input_file=INPUT_FILE,
+            output_dir=OUTPUT_DIR,
         )
         model = create_model(self.settings)
         final_event: TerminateEvent | None = None
@@ -201,7 +206,7 @@ def create_server(settings: dict[str, str]) -> AgentServer:
     server = AgentServer(
         agent=SandboxAnalysisAgent(settings),
         title="Locus Sandbox Analysis Agent",
-        description="Analyze a local input file with an LLM and OCI sandbox tools.",
+        description="Analyze an expense report with an LLM and OCI sandbox tools.",
         # AgentServer reads LOCUS_SERVER_API_KEY itself. Without it, requests
         # are accepted only while the server listens on localhost.
         allow_unauthenticated=settings["HOST"] in demo_config.LOOPBACK_HOSTS,

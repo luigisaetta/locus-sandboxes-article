@@ -1,6 +1,6 @@
 # Give your agent a computer: OCI Locus + OCI Sandboxes
 
-> A language model will tell you the sum of numbers it has never read.
+> A language model will total an expense report it has never read.
 > Give it a disposable Linux machine and it can do better: open the file,
 > write the code, run it, and hand you the output as evidence.
 > Then the machine is gone.
@@ -28,14 +28,19 @@ in one sitting. The second demo goes one step further than the first:
 
 | | Demo | What it shows | LLM? |
 | --- | --- | --- | --- |
-| 1 | [`sandbox_basics.py`](sandbox_basics.py) | The raw sandbox API through Locus: create, upload, read, run, delete. | No |
+| 1 | [`sandbox_basics.py`](sandbox_basics.py) | The raw sandbox API through Locus: create, upload, run, download, delete. | No |
 | 2 | [`sandbox_agent_server.py`](sandbox_agent_server.py) | An agent that uses the sandbox as tools, served over HTTP with JSON and streaming responses. | Yes |
 
-Both solve the same small, deliberately simple task: **sum the numbers in a
-file**. Because the task is trivial, the plumbing is easy to follow. In
-demo 2 the numbers never appear in the prompt. The agent only finds them by
-reading the file inside the sandbox, and it only learns the sum by running
-its own Python script there.
+Both solve the same everyday task: **summarize an expense report**. The
+input is [`data/expenses.csv`](data/expenses.csv), 200 made-up expenses.
+The output is the total per category, the overall total and the largest
+single expense, plus a `summary.csv` file brought back to your machine. The
+task takes one sentence to explain, so the article can focus on Locus and
+the sandbox.
+
+In demo 2 the data never appears in the prompt. The agent looks at the
+file's first rows inside the sandbox, writes a Python script, runs it there,
+and downloads the result. Every number it reports comes from that run.
 
 ```text
  your laptop                          the model: MODEL_PROVIDER
@@ -44,9 +49,9 @@ its own Python script there.
 │  ├─ Locus Agent  ────┼──────────► │  openai → OpenAI Responses    │
 │  │                   │            └───────────────────────────────┘
 │  │                   │              the sandbox: OCI · REGION
-│  ├─ 5 sandbox tools ─┼──────────► ┌───────────────────────────────┐
+│  ├─ 6 sandbox tools ─┼──────────► ┌───────────────────────────────┐
 │  └─ AgentServer      │            │  OCI Sandbox  /workspace      │
-└──────────▲───────────┘            │   numbers.txt · calculate.py  │
+└──────────▲───────────┘            │  expenses.csv → summary.csv   │
            │ curl /invoke · /stream └───────────────────────────────┘
 ```
 
@@ -123,7 +128,8 @@ for every failure. → [Preflight guide](docs/preflight.md)
 python sandbox_basics.py
 ```
 
-The demo ends with `Sum calculated inside the sandbox: 60`.
+The demo prints the totals per category, ending with `TOTAL 30327.63`, and
+saves `output/summary.csv`.
 → [Demo 1 guide](docs/sandbox-basics.md)
 
 **4. Run demo 2: the agent, as a service.**
@@ -135,11 +141,11 @@ python sandbox_agent_server.py
 Then, in a second terminal:
 
 ```bash
-curl -sS http://127.0.0.1:8000/invoke -H 'Content-Type: application/json' -d '{"prompt":"Analyze /workspace/numbers.txt in the sandbox and calculate the sum of the numbers it contains. Report the values you read and include the Python execution output as evidence."}'
+curl -sS http://127.0.0.1:8000/invoke -H 'Content-Type: application/json' -d '{"prompt":"Summarize the expenses in /workspace/expenses.csv: total per category, the overall total, and the largest single expense. Save the totals per category as /workspace/summary.csv and download it."}'
 ```
 
 → [Demo 2 guide](docs/sandbox-agent-server.md): JSON and streaming
-output, the five tools, and how to change the data or the task.
+output, the six tools, and how to change the data or the question.
 
 ## Repository map
 
@@ -150,7 +156,8 @@ output, the five tools, and how to change the data or the task.
 | [`sandbox_basics.py`](sandbox_basics.py) | Demo 1: direct sandbox operations with a hand-written calculation script. |
 | [`sandbox_agent_server.py`](sandbox_agent_server.py) | Demo 2: model provider switch (`oci` or `openai`), agent lifecycle per request, `AgentServer`. |
 | [`sandbox_tools.py`](sandbox_tools.py) | `SandboxSession`: one sandbox per run, its operations exposed as Locus tools, `/workspace` path guard. |
-| [`data/numbers.txt`](data/numbers.txt) | The input uploaded to the sandbox in demo 2. Edit it freely. |
+| [`data/expenses.csv`](data/expenses.csv) | The expense report uploaded to the sandbox by both demos. Edit it freely. |
+| `output/` | Created by the demos: files downloaded from the sandbox, such as `summary.csv`. Ignored by Git. |
 | [`tests/`](tests/) | pytest suite: offline tests (scripted model, mocked OCI backend, real Locus tool loop and HTTP server) and one opt-in live test. |
 | [`pyproject.toml`](pyproject.toml) | pytest configuration: test paths, asyncio mode, the `live` marker. |
 | [`docs/`](docs/) | Setup guides and one guide per script. |
@@ -171,7 +178,8 @@ how settings are read and validated. Each test starts from an empty
 configuration, so your shell variables and `.env` never change the result.
 
 One live test runs demo 1 for real: it creates a sandbox in your tenancy,
-checks the sum and deletes the sandbox. It is excluded by default:
+compares its total with one computed locally and deletes the sandbox. It is
+excluded by default:
 
 ```bash
 python -m pytest -m live
