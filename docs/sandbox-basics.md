@@ -24,7 +24,8 @@ sandbox, checksums uploads, and stops and deletes the sandbox. See
 
 - An environment set up with [uv](setup-uv.md) or [Conda](setup-conda.md).
 - `PROJECT_ID` and `REGION` in `.env`.
-- `python preflight.py --skip-model` passing checks 1–6, 8–9 and 13–15.
+- `python preflight.py --skip-model` passing checks 1–7, 11 and 15–17.
+  `MODEL_PROVIDER`, `MODEL_ID` and `OPENAI_API_KEY` don't matter here.
 
 ## Usage
 

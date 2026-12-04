@@ -15,9 +15,13 @@ You need:
 - An OCI tenancy with access to OCI Generative AI Sandboxes and capacity to
   create a sandbox in the region you set in `REGION`.
 - An OCI Generative AI project OCID for `PROJECT_ID`.
-- For demo 2, the ID of a model supported by **OCI Responses** in that same region.
+- For demo 2, a model from **one** of two providers:
+  - `oci` (default): the ID of a model supported by **OCI Responses** in that
+    same region;
+  - `openai`: an OpenAI model ID and an **OpenAI API key**.
 - An OCI user with API-key credentials and permissions to create, use, and
-  delete sandboxes in that project, and to invoke the chosen model.
+  delete sandboxes in that project, and, with `oci`, to invoke the chosen
+  model.
 - Network access to OCI endpoints and the Python package index; `curl` for
   the HTTP requests.
 
@@ -80,28 +84,50 @@ For a first-time setup, copy the template from the repository root:
 cp .env.example .env
 ```
 
-If `.env` already exists, edit it instead of overwriting it. Set:
+If `.env` already exists, edit it instead of overwriting it. The file has
+two parts: the OCI settings that the sandbox always needs, and the model
+settings for demo 2, where you pick **one** provider.
+
+**Always (sandbox, both demos):**
 
 ```dotenv
 REGION=eu-frankfurt-1
 PROJECT_ID=ocid1.generativeaiproject.oc1...
+```
+
+**Demo 2, option A: model on OCI (default).**
+
+```dotenv
+MODEL_PROVIDER=oci
 MODEL_ID=your_oci_responses_model_id
+```
+
+**Demo 2, option B: model on OpenAI.**
+
+```dotenv
+MODEL_PROVIDER=openai
+MODEL_ID=your_openai_model_id
+OPENAI_API_KEY=your_openai_api_key
 ```
 
 | Setting | Required for | Meaning |
 | --- | --- | --- |
-| `REGION` | Both demos | OCI region that hosts the Generative AI project. |
-| `PROJECT_ID` | Both demos | Actual Generative AI project OCID used to create the sandbox. |
-| `MODEL_ID` | Demo 2 | Raw OCI Responses model ID available to your tenancy in `REGION`. |
+| `REGION` | Both demos | OCI region that hosts the Generative AI project and the sandbox. |
+| `PROJECT_ID` | Both demos | Generative AI project OCID used to create the sandbox. |
+| `MODEL_PROVIDER` | Demo 2 | `oci` (default) or `openai`: who serves the model. |
+| `MODEL_ID` | Demo 2 | Raw model ID for that provider, without the Locus `oci:` or `openai:` prefix. |
+| `OPENAI_API_KEY` | Demo 2, `openai` only | OpenAI API key. Never printed by the demos. |
 | `LOCUS_SERVER_API_KEY` | Optional | Bearer token required by the HTTP server when set. |
 
-Replace the sample values. Pass the raw model ID to `MODEL_ID`, without
-adding the Locus `oci:` provider prefix. Authentication uses your OCI profile;
-an OpenAI API key is not needed for this transport.
+Replace the sample values. With `oci`, authentication uses your OCI profile
+for both the sandbox and the model, and no OpenAI key is needed. With
+`openai`, the sandbox still uses your OCI profile and the model uses
+`OPENAI_API_KEY`. In that case, prompts and tool results, including the
+input file, are sent to OpenAI. For details, see
+[Choosing the model provider](sandbox-agent-server.md#choosing-the-model-provider).
 
-`REGION` comes directly from `.env`. For `PROJECT_ID`, `MODEL_ID`, and
-`LOCUS_SERVER_API_KEY`, existing process environment variables take precedence
-over their `.env` values.
+`REGION` comes directly from `.env`. For the other settings, existing process
+environment variables take precedence over their `.env` values.
 
 `.env` is ignored by Git; `.env.example` contains placeholders for publication.
 The server binds to `127.0.0.1:8000`. To require a token, add this to `.env`
@@ -125,7 +151,7 @@ python preflight.py
 It checks every prerequisite one at a time: the Python version, packages,
 `.env` and `REGION`, the `DEFAULT` profile and its key, port 8000, OCI authentication,
 the Generative AI project, sandbox permissions, and finally one short call
-to `MODEL_ID` through OCI Responses. Each item gets a green ✓ or a red ✗
+to `MODEL_ID` through the provider you chose. Each item gets a green ✓ or a red ✗
 with a hint. It never creates a sandbox. Use `--skip-model` to avoid the
 model call, or `--offline` to run only the local checks. See the
 [preflight guide](preflight.md) for the full list and common fixes.

@@ -2,7 +2,7 @@
 Author: L. Saetta
 Date last modified: 2026-12-04
 License: MIT
-Description: Test region configuration, sandbox lifecycle, and HTTP output offline.
+Description: Test configuration, both model providers, sandbox lifecycle, and HTTP output offline.
 """
 
 # Run with python -m unittest -v test_demos.
@@ -34,6 +34,16 @@ class ClosableModel(ScriptedModel):
     closed = False
 
     async def aclose(self) -> None:
+        """Record that the model client was closed."""
+        self.closed = True
+
+
+class OpenAIClosableModel(ScriptedModel):
+    """Mimic OpenAIModel, which closes with close() instead of aclose()."""
+
+    closed = False
+
+    async def close(self) -> None:
         """Record that the model client was closed."""
         self.closed = True
 
@@ -108,6 +118,54 @@ class SandboxTests(unittest.TestCase):
                     preflight.check_env_file()
                     with self.assertRaisesRegex(preflight.CheckFailed, "REGION"):
                         preflight.check_region()
+
+    def test_model_provider_configuration(self) -> None:
+        """Default to OCI, require OPENAI_API_KEY for OpenAI, reject other providers."""
+        cases = (
+            ("", {}, "oci", None),
+            ("MODEL_PROVIDER=OpenAI\n", {}, None, "OPENAI_API_KEY"),
+            ("MODEL_PROVIDER=openai\n", {"OPENAI_API_KEY": "test"}, "openai", None),
+            ("MODEL_PROVIDER=anthropic\n", {}, None, "MODEL_PROVIDER"),
+        )
+        for provider_line, extra_env, provider, error in cases:
+            with (
+                self.subTest(provider_line=provider_line),
+                TemporaryDirectory() as directory,
+            ):
+                env_file = Path(directory) / ".env"
+                env_file.write_text(
+                    "PROJECT_ID=test-project\nMODEL_ID=test-model\n"
+                    f"REGION={TEST_REGION}\n{provider_line}",
+                    encoding="utf-8",
+                )
+                with (
+                    patch.dict(os.environ, extra_env, clear=True),
+                    patch.object(sandbox_agent_server, "ENV_FILE", env_file),
+                    patch.object(preflight, "ENV_FILE", env_file),
+                    patch.object(preflight, "ctx", preflight.Context()),
+                ):
+                    preflight.check_env_file()
+                    if error:
+                        with self.assertRaisesRegex(SystemExit, error):
+                            sandbox_agent_server.load_configuration()
+                        expected = preflight.CheckFailed
+                        check = (
+                            preflight.check_openai_key
+                            if error == "OPENAI_API_KEY"
+                            else preflight.check_provider
+                        )
+                        with self.assertRaisesRegex(expected, error):
+                            check()
+                        continue
+                    settings = sandbox_agent_server.load_configuration()
+                    self.assertEqual(settings["MODEL_PROVIDER"], provider)
+                    self.assertNotIn("OPENAI_API_KEY", settings)
+                    self.assertIn(provider, preflight.check_provider())
+                    if provider == "oci":
+                        with self.assertRaises(preflight.CheckNotNeeded):
+                            preflight.check_openai_key()
+                    else:
+                        preflight.check_openai_key()
 
     def test_region_is_read_from_dotenv(self) -> None:
         """Use the .env region for the direct demo, server, and preflight profile."""
@@ -255,6 +313,35 @@ class HttpAgentTests(unittest.IsolatedAsyncioTestCase):
                     "project", "model", region=TEST_REGION
                 ).run("Run demo."):
                     pass
+        backend.close.assert_called_once()
+        self.assertTrue(model.closed)
+
+    async def test_openai_provider_uses_openai_model(self) -> None:
+        """Build OpenAIModel for MODEL_PROVIDER=openai and close it with close()."""
+        model = OpenAIClosableModel(
+            [tool_call("create_sandbox"), text("Sandbox ready.")]
+        )
+        backend = Mock(sandbox_id="test-sandbox")
+        with (
+            patch.object(
+                sandbox_agent_server, "OpenAIModel", return_value=model
+            ) as openai_factory,
+            patch.object(sandbox_agent_server, "OCIResponsesModel") as oci_factory,
+            patch(
+                "sandbox_tools.OCISandboxBackend.create", return_value=backend
+            ) as create,
+        ):
+            async for event in sandbox_agent_server.SandboxAnalysisAgent(
+                "project", "gpt-test", region=TEST_REGION, provider="openai"
+            ).run("Run demo."):
+                pass
+        openai_factory.assert_called_once_with(
+            model="gpt-test", api="responses", store=False
+        )
+        oci_factory.assert_not_called()
+        # The sandbox stays on OCI whichever provider serves the model.
+        self.assertEqual(create.call_args.args[0], "project")
+        self.assertEqual(create.call_args.kwargs["region"], TEST_REGION)
         backend.close.assert_called_once()
         self.assertTrue(model.closed)
 

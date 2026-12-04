@@ -6,24 +6,29 @@ open the file in the sandbox, decide what code to write, upload it, run it,
 and report what the sandbox printed. The whole agent is published as an HTTP
 service, with JSON and live-streamed responses.
 
+The model can run on **OCI Generative AI** or directly on **OpenAI**. You
+choose with one setting. The sandbox is always on OCI.
+
 The Locus pieces are small:
 
 ```python
-model  = OCIResponsesModel(model=MODEL_ID, region=region, profile="DEFAULT",
-                           project_ocid=PROJECT_ID, store=False)
+model  = create_model(MODEL_PROVIDER, MODEL_ID, project_id=..., region=...)
 agent  = Agent(model=model, tools=session.tools(), system_prompt=SYSTEM_PROMPT)
 server = AgentServer(agent=SandboxAnalysisAgent(...))   # /invoke · /stream · /health
 ```
 
-`session.tools()` is a list of `tool(method)` wrappers around the five
+`create_model` returns an `OCIResponsesModel` or an `OpenAIModel` (see
+[Choosing the model provider](#choosing-the-model-provider)). The `Agent`
+line does not change. `session.tools()` is a list of `tool(method)` wrappers around the five
 methods of [`SandboxSession`](../sandbox_tools.py). Their type hints and
 docstrings become the tool schemas the model reads.
 
 ## Prerequisites
 
 - An environment set up with [uv](setup-uv.md) or [Conda](setup-conda.md).
-- `PROJECT_ID`, `REGION`, and `MODEL_ID` in `.env`. Use a raw model ID served
-  by OCI Responses in the configured region.
+- `REGION` and `PROJECT_ID` in `.env`, for the sandbox.
+- A model configuration for one of the two providers, as described in
+  [Choosing the model provider](#choosing-the-model-provider).
 - `python preflight.py` all green, including the model check.
 
 Demo 1 is useful context but not required.
@@ -39,14 +44,20 @@ python sandbox_agent_server.py
 ```text
 ╭──────────────────────────────────────────────────────╮
 │           LOCUS · SANDBOX ANALYSIS AGENT             │
-│            OCI Responses · HTTP Server               │
+│         OCI Sandboxes · OCI or OpenAI model          │
 ╰──────────────────────────────────────────────────────╯
 
 ✓ PROJECT_ID is available.
 ✓ MODEL_ID is available.
 ✓ REGION is available.
-▶ Starting HTTP server at http://127.0.0.1:8000 (region: eu-frankfurt-1)
+✓ MODEL_PROVIDER is available.
+▶ Model provider: oci · sandbox region: eu-frankfurt-1
+▶ Starting HTTP server at http://127.0.0.1:8000
 ```
+
+With `MODEL_PROVIDER=openai`, the server also confirms
+`✓ OPENAI_API_KEY is available.` and prints `Model provider: openai`.
+It never prints the key or any other configuration value.
 
 Leave it running and use a second terminal. Check that it is up:
 
@@ -141,14 +152,78 @@ Tools run sequentially (`tool_execution="sequential"`), and the loop is
 capped at 16 iterations. Paths outside `/workspace` or containing `..` are
 rejected before they reach OCI.
 
+## Choosing the model provider
+
+`MODEL_PROVIDER` selects who serves the model. Everything else (the agent,
+the five tools, the sandbox, the HTTP API) stays the same.
+
+### Option A: `oci` (default)
+
+The model runs on OCI Generative AI, in the same region and project as the
+sandbox. There is one set of credentials and everything stays in your
+tenancy.
+
+```dotenv
+REGION=eu-frankfurt-1
+PROJECT_ID=ocid1.generativeaiproject.oc1.eu-frankfurt-1....
+MODEL_PROVIDER=oci
+MODEL_ID=your_oci_responses_model_id
+```
+
+- `MODEL_ID` is the raw ID of a model that OCI Responses serves in `REGION`,
+  without the Locus `oci:` prefix.
+- Authentication uses the `DEFAULT` profile in `~/.oci/config`, the same
+  profile the sandbox uses. You don't need an OpenAI key.
+- If you leave out `MODEL_PROVIDER`, it defaults to `oci`.
+
+### Option B: `openai`
+
+The model runs directly on OpenAI. The sandbox still runs on OCI, so
+`REGION`, `PROJECT_ID` and the OCI profile are still required.
+
+```dotenv
+REGION=eu-frankfurt-1
+PROJECT_ID=ocid1.generativeaiproject.oc1.eu-frankfurt-1....
+MODEL_PROVIDER=openai
+MODEL_ID=your_openai_model_id
+OPENAI_API_KEY=your_openai_api_key
+```
+
+- `MODEL_ID` is an OpenAI model name that supports tool calling and the
+  Responses API, without the Locus `openai:` prefix.
+- `OPENAI_API_KEY` is read by the OpenAI client from the environment or
+  from `.env`. The demo never prints it. `.env` is ignored by Git.
+- **Data flow.** The system prompt, the request and every tool result,
+  including the contents of `numbers.txt` and the script output, are sent
+  to OpenAI and leave your OCI tenancy. Use this option only with data
+  you are allowed to share with OpenAI.
+
+### What changes in the code
+
+Only `create_model` in `sandbox_agent_server.py`:
+
+| | `oci` | `openai` |
+| --- | --- | --- |
+| Locus class | `OCIResponsesModel` | `OpenAIModel` |
+| API | OCI Responses | OpenAI Responses (`api="responses"`) |
+| State on the provider | none (`store=False`) | none (`store=False`) |
+| Credentials | OCI profile `DEFAULT` | `OPENAI_API_KEY` |
+| Cleanup | `await model.aclose()` | `await model.close()` |
+
+Both providers use a Responses API with no stored state, so the agent loop
+sees the same behavior. The `close_model` helper hides the one difference
+in cleanup.
+
 ## Configuration
 
 | Setting | Where | Default |
 | --- | --- | --- |
-| `PROJECT_ID` | `.env` | required |
-| `MODEL_ID` | `.env` | required |
+| `REGION` | `.env` | required (sandbox, and the model with `oci`) |
+| `PROJECT_ID` | `.env` | required (sandbox, and the model with `oci`) |
+| `MODEL_PROVIDER` | `.env` | `oci` |
+| `MODEL_ID` | `.env` | required, in the chosen provider's naming |
+| `OPENAI_API_KEY` | `.env` | required only with `MODEL_PROVIDER=openai` |
 | `LOCUS_SERVER_API_KEY` | `.env` | unset: no token needed on localhost |
-| `REGION` | `.env` | required |
 | OCI profile | Code | `DEFAULT` |
 | Host and port | `main()` | `127.0.0.1:8000` |
 
@@ -167,7 +242,9 @@ If you set `LOCUS_SERVER_API_KEY`, add
 
 | Symptom | Meaning |
 | --- | --- |
-| `✗ Missing configuration in .env: …` at startup | `PROJECT_ID` or `MODEL_ID` is empty. |
-| `Address already in use` | Port 8000 is taken (preflight check 10). |
+| `✗ Missing configuration in .env: …` at startup | A required setting is empty, such as `OPENAI_API_KEY` with `MODEL_PROVIDER=openai`. |
+| `✗ MODEL_PROVIDER in .env must be 'oci' or 'openai'.` | Typo in `MODEL_PROVIDER`. Upper case is accepted. |
+| `Address already in use` | Port 8000 is taken (preflight check 13). |
+| HTTP 401 or 404 from OpenAI in `message` | `OPENAI_API_KEY` is invalid, or `MODEL_ID` is not available to your OpenAI account. |
 | HTTP 401 | `LOCUS_SERVER_API_KEY` is set but the request has no bearer token. |
 | `success: false` or a failure explained in `message` | A tool failed (OCI permission, quota, or a script error). The server console shows which step failed. |

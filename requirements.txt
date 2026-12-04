@@ -1,2 +1,2 @@
 python-dotenv
-locus-sdk[oci,oci-sandbox,server]>=6.0.0,<7
+locus-sdk[oci,oci-sandbox,openai,server]>=6.0.0,<7

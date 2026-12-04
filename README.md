@@ -37,18 +37,29 @@ reading the file inside the sandbox, and it only learns the sum by running
 its own Python script there.
 
 ```text
- your laptop                          OCI · REGION from .env
+ your laptop                          the model: MODEL_PROVIDER
 ┌──────────────────────┐            ┌───────────────────────────────┐
-│ sandbox_agent_server │  HTTPS     │  OCI Responses (the model)    │
-│  ├─ Locus Agent  ────┼──────────► │                               │
-│  ├─ 5 sandbox tools ─┼──────────► │  OCI Sandbox  /workspace      │
-│  └─ AgentServer      │            │   numbers.txt · calculate.py  │
-└──────────▲───────────┘            └───────────────────────────────┘
-           │ curl /invoke · /stream
+│ sandbox_agent_server │  HTTPS     │  oci    → OCI Responses       │
+│  ├─ Locus Agent  ────┼──────────► │  openai → OpenAI Responses    │
+│  │                   │            └───────────────────────────────┘
+│  │                   │              the sandbox: OCI · REGION
+│  ├─ 5 sandbox tools ─┼──────────► ┌───────────────────────────────┐
+│  └─ AgentServer      │            │  OCI Sandbox  /workspace      │
+└──────────▲───────────┘            │   numbers.txt · calculate.py  │
+           │ curl /invoke · /stream └───────────────────────────────┘
 ```
 
-The code runs locally. The model and the sandbox run in your OCI tenancy,
-so running the demos uses OCI resources.
+The code runs locally and the sandbox always runs in your OCI tenancy.
+The model, which only matters for demo 2, runs on the provider you choose:
+
+| `MODEL_PROVIDER` | Where the model runs | Credentials | Extra settings |
+| --- | --- | --- | --- |
+| `oci` *(default)* | OCI Generative AI, in `REGION` | OCI profile `DEFAULT` | none |
+| `openai` | OpenAI, directly | `OPENAI_API_KEY` | none |
+
+Switching provider means changing two lines in `.env`, `MODEL_PROVIDER` and
+`MODEL_ID`. The agent, its tools and the sandbox code stay the same. See
+[Choosing the model provider](docs/sandbox-agent-server.md#choosing-the-model-provider).
 
 ## What Locus does for you
 
@@ -71,8 +82,10 @@ At the agent level, Locus also handles:
 - **Tools from plain methods.** `tool(session.run_command)` turns a typed
   Python method into a tool. The model reads its signature and docstring
   as the tool description, so the docstring is the documentation.
-- **OCI-native models.** `OCIResponsesModel` calls OCI Responses with your
-  OCI profile. You don't need an OpenAI key.
+- **One agent, any model.** `OCIResponsesModel` calls OCI Responses with
+  your OCI profile. `OpenAIModel` calls OpenAI with an API key. The `Agent`
+  takes either one, so the provider is a configuration choice and not a
+  rewrite.
 - **A production-shaped server.** `AgentServer` exposes `/invoke` (JSON),
   `/stream` (Server-Sent Events) and `/health`, with optional bearer-token
   authentication.
@@ -88,7 +101,7 @@ environment, the OCI API key and `.env`:
 - [Setup with Conda](docs/setup-conda.md)
 
 Set `REGION` in `.env` to the OCI region that hosts your Generative AI project.
-The agent also uses that region for OCI Responses.
+For demo 2, also choose the model provider: `oci` (default) or `openai`.
 
 **2. Check every prerequisite, one at a time.**
 
@@ -129,7 +142,7 @@ output, the five tools, and how to change the data or the task.
 | --- | --- |
 | [`preflight.py`](preflight.py) | Checks prerequisites one at a time: Python, packages, `.env`, OCI profile, project, sandbox permissions, model. |
 | [`sandbox_basics.py`](sandbox_basics.py) | Demo 1: direct sandbox operations with a hand-written calculation script. |
-| [`sandbox_agent_server.py`](sandbox_agent_server.py) | Demo 2: configuration, agent lifecycle per request, `AgentServer`. |
+| [`sandbox_agent_server.py`](sandbox_agent_server.py) | Demo 2: configuration, model provider switch (`oci` or `openai`), agent lifecycle per request, `AgentServer`. |
 | [`sandbox_tools.py`](sandbox_tools.py) | `SandboxSession`: one sandbox per run, its operations exposed as Locus tools, `/workspace` path guard. |
 | [`data/numbers.txt`](data/numbers.txt) | The input uploaded to the sandbox in demo 2. Edit it freely. |
 | [`test_demos.py`](test_demos.py) | Offline tests: scripted model, mocked OCI backend, real Locus tool loop and HTTP server. |

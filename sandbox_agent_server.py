@@ -2,7 +2,7 @@
 Author: L. Saetta
 Date last modified: 2026-12-04
 License: MIT
-Description: Serve a Locus agent using OCI Responses and Sandboxes in the .env region.
+Description: Serve a Locus agent that uses OCI Sandboxes and an OCI or OpenAI model.
 """
 
 # Start with python sandbox_agent_server.py.
@@ -20,6 +20,7 @@ from fastapi import Request, Response
 from fastapi.responses import JSONResponse
 from locus import Agent
 from locus.core.events import LocusEvent, TerminateEvent
+from locus.models.native.openai import OpenAIModel
 from locus.models.providers.oci import OCIResponsesModel
 from locus.server import AgentServer
 from starlette.middleware.base import RequestResponseEndpoint
@@ -28,6 +29,10 @@ from sandbox_tools import SandboxSession
 
 ENV_FILE = Path(__file__).with_name(".env")
 INPUT_FILE = Path(__file__).with_name("data") / "numbers.txt"
+# "oci": the model runs on OCI Generative AI (OCI Responses API).
+# "openai": the model runs on OpenAI (OpenAI Responses API).
+# The sandbox always runs on OCI, whichever provider serves the model.
+PROVIDERS = ("oci", "openai")
 
 SYSTEM_PROMPT = """You analyze files using an OCI sandbox and the provided tools.
 For every request:
@@ -49,39 +54,102 @@ Use the tools in dependency order. All file paths must be under /workspace.
 def load_configuration() -> dict[str, str]:
     """Load required settings without displaying their values.
 
+    MODEL_PROVIDER defaults to "oci". With "openai", OPENAI_API_KEY is also
+    required; the OpenAI client reads it from the environment.
+
     Returns:
-        The nonempty PROJECT_ID, MODEL_ID, and REGION settings.
+        The nonempty PROJECT_ID, MODEL_ID, REGION, and MODEL_PROVIDER settings.
 
     Raises:
-        SystemExit: If a required setting is missing or blank.
+        SystemExit: If a required setting is missing or blank, or
+            MODEL_PROVIDER is neither "oci" nor "openai".
     """
     load_dotenv(ENV_FILE)
     settings = {
         name: os.getenv(name, "").strip() for name in ("PROJECT_ID", "MODEL_ID")
     }
     settings["REGION"] = (dotenv_values(ENV_FILE).get("REGION") or "").strip()
+    settings["MODEL_PROVIDER"] = os.getenv("MODEL_PROVIDER", "oci").strip().lower()
+    if settings["MODEL_PROVIDER"] not in PROVIDERS:
+        raise SystemExit("✗ MODEL_PROVIDER in .env must be 'oci' or 'openai'.")
+    required = list(settings)
     missing = [name for name, value in settings.items() if not value]
+    if settings["MODEL_PROVIDER"] == "openai":
+        # Checked here but not stored: the OpenAI client reads it itself.
+        required.append("OPENAI_API_KEY")
+        if not os.getenv("OPENAI_API_KEY", "").strip():
+            missing.append("OPENAI_API_KEY")
     if missing:
         raise SystemExit(f"✗ Missing configuration in .env: {', '.join(missing)}")
-    for name in settings:
+    for name in required:
         print(f"\033[32m✓\033[0m {name} is available.", flush=True)
     return settings
+
+
+def create_model(
+    provider: str, model_id: str, *, project_id: str, region: str
+) -> OCIResponsesModel | OpenAIModel:
+    """Create the model client for the configured provider.
+
+    Both providers use a Responses API and keep no server-side state, so the
+    agent, its tools, and the sandbox behave the same with either one.
+
+    Args:
+        provider: "oci" to call OCI Generative AI, "openai" to call OpenAI.
+        model_id: Model name as the chosen provider expects it.
+        project_id: OCI Generative AI project OCID, used by the OCI provider.
+        region: OCI region, used by the OCI provider.
+
+    Returns:
+        A Locus model client.
+
+    Raises:
+        ValueError: If the provider is not "oci" or "openai".
+    """
+    if provider == "oci":
+        # Authenticates with the DEFAULT profile in ~/.oci/config.
+        return OCIResponsesModel(
+            model=model_id,
+            region=region,
+            profile="DEFAULT",
+            project_ocid=project_id,
+            store=False,
+        )
+    if provider == "openai":
+        # Authenticates with OPENAI_API_KEY from the environment or .env.
+        return OpenAIModel(model=model_id, api="responses", store=False)
+    raise ValueError(f"Unknown model provider: {provider!r}")
+
+
+async def close_model(model: OCIResponsesModel | OpenAIModel) -> None:
+    """Release the model's HTTP client.
+
+    Args:
+        model: A client returned by create_model.
+    """
+    # The OCI model closes with aclose(), the OpenAI model with close().
+    close = getattr(model, "aclose", None) or model.close
+    await close()
 
 
 class SandboxAnalysisAgent:
     """Create an independent Locus Agent and sandbox lifecycle per HTTP run."""
 
-    def __init__(self, project_id: str, model_id: str, *, region: str) -> None:
+    def __init__(
+        self, project_id: str, model_id: str, *, region: str, provider: str = "oci"
+    ) -> None:
         """Store the configuration shared by independent HTTP requests.
 
         Args:
-            project_id: OCI project OCID used for the sandbox and model.
-            model_id: Identifier of the OCI Responses model to invoke.
-            region: OCI region for both the sandbox and the model.
+            project_id: OCI project OCID that owns the sandbox (and the OCI model).
+            model_id: Model name for the chosen provider.
+            region: OCI region of the sandbox (and the OCI model).
+            provider: "oci" or "openai"; selects who serves the model.
         """
         self.project_id = project_id
         self.model_id = model_id
         self.region = region
+        self.provider = provider
 
     async def run(
         self,
@@ -103,12 +171,11 @@ class SandboxAnalysisAgent:
         session = SandboxSession(
             self.project_id, region=self.region, input_file=INPUT_FILE
         )
-        model = OCIResponsesModel(
-            model=self.model_id,
+        model = create_model(
+            self.provider,
+            self.model_id,
+            project_id=self.project_id,
             region=self.region,
-            profile="DEFAULT",
-            project_ocid=self.project_id,
-            store=False,
         )
         final_event: TerminateEvent | None = None
         try:
@@ -132,7 +199,7 @@ class SandboxAnalysisAgent:
                 # Cleanup also runs when the model fails or omits the close tool.
                 await asyncio.to_thread(session.close_sandbox)
             finally:
-                await model.aclose()
+                await close_model(model)
         if final_event is not None:
             yield final_event
 
@@ -141,17 +208,20 @@ def create_server(settings: dict[str, str]) -> AgentServer:
     """Build the HTTP server and format invocation durations as whole milliseconds.
 
     Args:
-        settings: Validated PROJECT_ID, MODEL_ID, and REGION values.
+        settings: Validated PROJECT_ID, MODEL_ID, REGION, and MODEL_PROVIDER values.
 
     Returns:
         A Locus server with isolated sandbox sessions per invocation.
     """
     server = AgentServer(
         agent=SandboxAnalysisAgent(
-            settings["PROJECT_ID"], settings["MODEL_ID"], region=settings["REGION"]
+            settings["PROJECT_ID"],
+            settings["MODEL_ID"],
+            region=settings["REGION"],
+            provider=settings.get("MODEL_PROVIDER", "oci"),
         ),
         title="Locus Sandbox Analysis Agent",
-        description="Analyze a local input file with OCI Responses and sandbox tools.",
+        description="Analyze a local input file with an LLM and OCI sandbox tools.",
         allow_unauthenticated=True,  # Local demo; optionally set LOCUS_SERVER_API_KEY.
     )
     server.app.middleware("http")(round_invocation_duration)
@@ -191,19 +261,21 @@ def main() -> None:
     """Validate configuration and start the local HTTP demo server.
 
     Raises:
-        SystemExit: If PROJECT_ID, MODEL_ID, or REGION is missing or blank.
+        SystemExit: If a required setting is missing or invalid.
     """
     print(
         "\n╭──────────────────────────────────────────────────────╮\n"
         "│           LOCUS · SANDBOX ANALYSIS AGENT             │\n"
-        "│            OCI Responses · HTTP Server               │\n"
+        "│         OCI Sandboxes · OCI or OpenAI model          │\n"
         "╰──────────────────────────────────────────────────────╯\n",
         flush=True,
     )
     settings = load_configuration()
     server = create_server(settings)
     print(
-        f"▶ Starting HTTP server at http://127.0.0.1:8000 (region: {settings['REGION']})",
+        f"▶ Model provider: {settings['MODEL_PROVIDER']} · "
+        f"sandbox region: {settings['REGION']}\n"
+        "▶ Starting HTTP server at http://127.0.0.1:8000",
         flush=True,
     )
     server.run(host="127.0.0.1", port=8000)

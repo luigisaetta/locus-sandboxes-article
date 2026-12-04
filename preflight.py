@@ -2,11 +2,12 @@
 Author: L. Saetta
 Date last modified: 2026-12-04
 License: MIT
-Description: Check demo prerequisites locally and in the OCI region configured in .env.
+Description: Check demo prerequisites locally, on OCI, and with the chosen model provider.
 """
 
 # Checks report success or failure and skip checks with unmet prerequisites.
-# The script never creates a sandbox or prints the configured project or model ID.
+# The script never creates a sandbox or prints the configured project or model ID,
+# or any API key.
 
 from __future__ import annotations
 
@@ -41,6 +42,10 @@ class CheckFailed(Exception):
     """A prerequisite is not met; the message explains how to fix it."""
 
 
+class CheckNotNeeded(Exception):
+    """A check does not apply to the current configuration."""
+
+
 @dataclass
 class Check:
     """One numbered prerequisite."""
@@ -48,6 +53,7 @@ class Check:
     title: str
     run: Callable[[], str]
     needs: tuple[str, ...] = ()
+    needs_by_provider: dict[str, tuple[str, ...]] | None = None
     remote: bool = False
     model: bool = False
 
@@ -172,6 +178,7 @@ def check_imports() -> str:
         "dotenv",
         "locus.harness",
         "locus.models.providers.oci",
+        "locus.models.native.openai",
         "locus.server",
         "oci.generative_ai_sandbox",
     )
@@ -183,7 +190,7 @@ def check_imports() -> str:
                 f"Cannot import {name} ({exc}). "
                 "Reinstall: python -m pip install -r requirements.txt"
             ) from exc
-    return "Locus harness, OCI model provider, AgentServer, python-dotenv"
+    return "Locus harness, OCI and OpenAI model providers, AgentServer, python-dotenv"
 
 
 def check_env_file() -> str:
@@ -202,8 +209,9 @@ def check_env_file() -> str:
     load_dotenv(ENV_FILE)
     ctx.settings = {
         name: os.getenv(name, "").strip()
-        for name in ("PROJECT_ID", "MODEL_ID", "LOCUS_SERVER_API_KEY")
+        for name in ("PROJECT_ID", "MODEL_ID", "OPENAI_API_KEY")
     }
+    ctx.settings["MODEL_PROVIDER"] = os.getenv("MODEL_PROVIDER", "oci").strip().lower()
     ctx.settings["REGION"] = (dotenv_values(ENV_FILE).get("REGION") or "").strip()
     return ".env found and loaded"
 
@@ -244,25 +252,63 @@ def check_project_id() -> str:
     return "PROJECT_ID is a Generative AI project OCID"
 
 
+def check_provider() -> str:
+    """Validate MODEL_PROVIDER, which defaults to "oci".
+
+    Returns:
+        The selected provider and where the model runs.
+
+    Raises:
+        CheckFailed: If MODEL_PROVIDER is neither "oci" nor "openai".
+    """
+    provider = ctx.settings["MODEL_PROVIDER"]
+    if provider == "oci":
+        return "oci: the model runs on OCI Generative AI"
+    if provider == "openai":
+        return "openai: the model runs on OpenAI; the sandbox stays on OCI"
+    raise CheckFailed("MODEL_PROVIDER must be 'oci' or 'openai' (default: oci).")
+
+
 def check_model_id() -> str:
-    """Validate MODEL_ID without printing it.
+    """Validate MODEL_ID for the selected provider without printing it.
 
     Returns:
         A confirmation that MODEL_ID is set to a raw model ID.
 
     Raises:
-        CheckFailed: If MODEL_ID is empty, a placeholder, or starts with "oci:".
+        CheckFailed: If MODEL_ID is empty, a placeholder, or has a Locus
+            provider prefix such as "oci:" or "openai:".
     """
     value = ctx.settings["MODEL_ID"]
     if not value:
         raise CheckFailed("MODEL_ID is empty. Set it in .env (needed by the agent).")
     if looks_like_placeholder(value):
         raise CheckFailed("MODEL_ID still holds the .env.example placeholder.")
-    if value.startswith("oci:"):
+    if value.startswith(("oci:", "openai:")):
         raise CheckFailed(
-            "Use the raw model ID in MODEL_ID, without the 'oci:' prefix."
+            "Use the raw model ID in MODEL_ID, without an 'oci:' or 'openai:' prefix."
         )
-    return "MODEL_ID is set"
+    return f"MODEL_ID is set for {ctx.settings['MODEL_PROVIDER']}"
+
+
+def check_openai_key() -> str:
+    """Require OPENAI_API_KEY when the model provider is OpenAI.
+
+    Returns:
+        A confirmation that the key is set (its value is never printed).
+
+    Raises:
+        CheckNotNeeded: If MODEL_PROVIDER is "oci".
+        CheckFailed: If the key is missing or still a placeholder.
+    """
+    if ctx.settings["MODEL_PROVIDER"] != "openai":
+        raise CheckNotNeeded("not needed with MODEL_PROVIDER=oci")
+    value = ctx.settings["OPENAI_API_KEY"]
+    if not value:
+        raise CheckFailed("OPENAI_API_KEY is empty. Set it in .env.")
+    if looks_like_placeholder(value):
+        raise CheckFailed("OPENAI_API_KEY still holds the .env.example placeholder.")
+    return "OPENAI_API_KEY is set"
 
 
 def check_oci_profile() -> str:
@@ -453,43 +499,51 @@ def check_sandbox_api() -> str:
 
 
 def check_model() -> str:
-    """Send one short prompt through OCI Responses.
+    """Send one short prompt to the configured provider and model.
+
+    The client is built by sandbox_agent_server.create_model, so this check
+    exercises exactly the code path the agent uses.
 
     Returns:
         A confirmation that the configured model answered.
 
     Raises:
-        CheckFailed: If the model request or client cleanup fails.
+        CheckFailed: If the model request fails or takes longer than a minute.
     """
     import asyncio  # noqa: PLC0415
 
     from locus.core.messages import Message  # noqa: PLC0415
-    from locus.models.providers.oci import OCIResponsesModel  # noqa: PLC0415
+
+    from sandbox_agent_server import close_model, create_model  # noqa: PLC0415
+
+    provider = ctx.settings["MODEL_PROVIDER"]
 
     async def ping() -> None:
         """Send a readiness prompt and close the model client."""
-        model = OCIResponsesModel(
-            model=ctx.settings["MODEL_ID"],
+        model = create_model(
+            provider,
+            ctx.settings["MODEL_ID"],
+            project_id=ctx.settings["PROJECT_ID"],
             region=ctx.settings["REGION"],
-            profile=PROFILE,
-            project_ocid=ctx.settings["PROJECT_ID"],
-            store=False,
-            max_output_tokens=256,
-            request_timeout=60,
         )
         try:
-            await model.complete([Message.user("Reply with the single word: ready")])
+            prompt = [Message.user("Reply with the single word: ready")]
+            await asyncio.wait_for(model.complete(prompt), timeout=60)
         finally:
-            await model.aclose()
+            await close_model(model)
 
     try:
         asyncio.run(ping())
     except Exception as exc:
-        raise CheckFailed(
-            f"The model did not answer via OCI Responses: {explain(exc)}. "
+        hint = (
             f"Check that MODEL_ID supports OCI Responses in {ctx.settings['REGION']}."
+            if provider == "oci"
+            else "Check OPENAI_API_KEY and that MODEL_ID is available to your account."
+        )
+        raise CheckFailed(
+            f"The model did not answer ({provider}): {explain(exc)}. {hint}"
         ) from exc
-    return "MODEL_ID answers through OCI Responses"
+    return f"MODEL_ID answers through {provider} (Responses API)"
 
 
 CHECKS: dict[str, Check] = {
@@ -500,9 +554,11 @@ CHECKS: dict[str, Check] = {
         "Demo dependencies importable", check_imports, ("locus", "oci_sdk")
     ),
     "env": Check(".env configuration file", check_env_file, ("imports",)),
-    "project_id": Check("PROJECT_ID", check_project_id, ("env",)),
-    "model_id": Check("MODEL_ID", check_model_id, ("env",)),
     "region": Check("REGION", check_region, ("env",)),
+    "project_id": Check("PROJECT_ID", check_project_id, ("env",)),
+    "provider": Check("MODEL_PROVIDER", check_provider, ("env",)),
+    "model_id": Check("MODEL_ID", check_model_id, ("provider",)),
+    "openai_key": Check("OPENAI_API_KEY", check_openai_key, ("provider",)),
     "profile": Check(
         f"OCI profile [{PROFILE}]", check_oci_profile, ("oci_sdk", "region")
     ),
@@ -517,13 +573,27 @@ CHECKS: dict[str, Check] = {
         "OCI Sandboxes permissions", check_sandbox_api, ("project",), remote=True
     ),
     "model": Check(
-        "Model via OCI Responses",
+        "Model answers",
         check_model,
-        ("auth", "project", "model_id"),
+        ("model_id",),
+        needs_by_provider={"oci": ("auth", "project"), "openai": ("openai_key",)},
         remote=True,
         model=True,
     ),
 }
+
+
+def needs_of(check: Check) -> tuple[str, ...]:
+    """List the checks that must pass first, including provider-specific ones.
+
+    Args:
+        check: The check about to run.
+
+    Returns:
+        Keys of the prerequisite checks.
+    """
+    provider = getattr(ctx, "settings", {}).get("MODEL_PROVIDER", "oci")
+    return check.needs + (check.needs_by_provider or {}).get(provider, ())
 
 
 def main() -> int:
@@ -533,7 +603,7 @@ def main() -> int:
         Zero if all executed checks passed, or one if any check failed.
     """
     parser = argparse.ArgumentParser(
-        description="Check every prerequisite of the demos, one by one, before using OCI resources."
+        description="Check every prerequisite of the demos, one by one."
     )
     parser.add_argument(
         "--offline", action="store_true", help="run local checks only (no network)"
@@ -560,7 +630,7 @@ def main() -> int:
             reason = "skipped: --offline"
         elif check.model and args.skip_model:
             reason = "skipped: --skip-model"
-        elif failed := [need for need in check.needs if status.get(need) != "ok"]:
+        elif failed := [need for need in needs_of(check) if status.get(need) != "ok"]:
             reason = f"skipped: needs '{CHECKS[failed[0]].title}'"
         if reason:
             status[key] = "skip"
@@ -571,6 +641,9 @@ def main() -> int:
             print("\033[K", end="")  # clear the progress line
         try:
             detail = check.run()
+        except CheckNotNeeded as exc:
+            status[key] = "n/a"  # does not apply: neither a failure nor a skip
+            print(f"  {YELLOW}–{RESET} {label}  {DIM}{exc}{RESET}")
         except CheckFailed as exc:
             status[key] = "fail"
             print(f"  {RED}✗{RESET} {label}\n      {RED}→ {exc}{RESET}")
@@ -586,9 +659,10 @@ def main() -> int:
     passed = sum(value == "ok" for value in status.values())
     failed = sum(value == "fail" for value in status.values())
     skipped = sum(value == "skip" for value in status.values())
+    not_needed = sum(value == "n/a" for value in status.values())
     print(
         f"\n  {GREEN}{passed} passed{RESET} · {RED}{failed} failed{RESET} · "
-        f"{YELLOW}{skipped} skipped{RESET}\n"
+        f"{YELLOW}{skipped} skipped{RESET} · {DIM}{not_needed} not needed{RESET}\n"
     )
     if failed:
         print(
