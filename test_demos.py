@@ -2,7 +2,7 @@
 Author: L. Saetta
 Date last modified: 2026-12-04
 License: MIT
-Description: Test shared settings, model providers, sandbox lifecycle, and HTTP output offline.
+Description: Test settings, OCI auth, model providers, sandbox lifecycle, and HTTP offline.
 """
 
 # Run with python -m unittest -v test_demos.
@@ -27,6 +27,46 @@ import sandbox_basics
 from sandbox_tools import SandboxSession
 
 TEST_REGION = "test-region-1"
+TEST_COMPARTMENT = "ocid1.compartment.oc1..test"
+
+
+def make_settings(**overrides: str) -> dict[str, str]:
+    """Build validated settings like demo_config returns, for direct use in tests.
+
+    Args:
+        **overrides: Settings that replace the defaults.
+
+    Returns:
+        A complete settings dictionary.
+    """
+    settings = {
+        "REGION": TEST_REGION,
+        "PROJECT_ID": "test-project",
+        "MODEL_PROVIDER": "oci",
+        "MODEL_ID": "test-model",
+        "OCI_AUTH_TYPE": "api_key",
+        "OCI_PROFILE": "DEFAULT",
+        "COMPARTMENT_ID": "",
+        "HOST": "127.0.0.1",
+        "PORT": "8000",
+    }
+    settings.update(overrides)
+    return settings
+
+
+def write_env_file(directory: str, content: str) -> Path:
+    """Write a .env file for a test.
+
+    Args:
+        directory: Temporary directory that holds the file.
+        content: The file's lines.
+
+    Returns:
+        The path of the written file.
+    """
+    env_file = Path(directory) / ".env"
+    env_file.write_text(content, encoding="utf-8")
+    return env_file
 
 
 class ClosableModel(ScriptedModel):
@@ -87,36 +127,116 @@ class SandboxTests(unittest.TestCase):
         """Reject missing and whitespace-only configuration before any OCI call."""
         with (
             patch.object(demo_config, "load_dotenv"),
-            patch.object(demo_config, "dotenv_values", return_value={}),
             patch.dict(os.environ, {"PROJECT_ID": " ", "MODEL_ID": ""}, clear=True),
-            self.assertRaisesRegex(SystemExit, "PROJECT_ID, MODEL_ID"),
+            self.assertRaisesRegex(SystemExit, "REGION, PROJECT_ID, MODEL_ID"),
         ):
             sandbox_agent_server.load_configuration()
 
-    def test_region_must_be_set_in_dotenv(self) -> None:
-        """Reject a missing or blank .env region even if the shell exports one."""
-        for region_setting in ("", 'REGION="   "\n'):
+    def test_exported_variables_override_dotenv(self) -> None:
+        """Prefer exported variables, so a container can configure every demo."""
+        with TemporaryDirectory() as directory:
+            env_file = write_env_file(
+                directory,
+                "REGION=dotenv-region\nPROJECT_ID=dotenv-project\nMODEL_ID=m\n",
+            )
+            exported = {"REGION": TEST_REGION, "PROJECT_ID": "exported-project"}
             with (
-                self.subTest(region_setting=region_setting),
-                TemporaryDirectory() as directory,
+                patch.dict(os.environ, exported, clear=True),
+                patch.object(demo_config, "ENV_FILE", env_file),
+                patch.object(preflight, "ctx", preflight.Context()),
             ):
-                env_file = Path(directory) / ".env"
-                env_file.write_text(
-                    f"PROJECT_ID=test-project\nMODEL_ID=test-model\n{region_setting}",
-                    encoding="utf-8",
-                )
-                with (
-                    patch.dict(os.environ, {"REGION": "shell-region"}, clear=True),
-                    patch.object(demo_config, "ENV_FILE", env_file),
-                    patch.object(preflight, "ctx", preflight.Context()),
-                ):
-                    with self.assertRaisesRegex(SystemExit, "REGION"):
-                        sandbox_basics.main()
-                    with self.assertRaisesRegex(SystemExit, "REGION"):
+                settings = sandbox_agent_server.load_configuration()
+                self.assertEqual(settings["REGION"], TEST_REGION)
+                self.assertEqual(settings["PROJECT_ID"], "exported-project")
+                # .env still fills in what the environment does not set.
+                self.assertEqual(settings["MODEL_ID"], "m")
+                preflight.check_env_file()
+                self.assertEqual(preflight.ctx.settings["REGION"], TEST_REGION)
+
+    def test_runs_without_dotenv_file(self) -> None:
+        """Read everything from the environment when there is no .env, as in a pod."""
+        exported = {"REGION": TEST_REGION, "PROJECT_ID": "p", "MODEL_ID": "m"}
+        with (
+            TemporaryDirectory() as directory,
+            patch.dict(os.environ, exported, clear=True),
+            patch.object(demo_config, "ENV_FILE", Path(directory) / ".env"),
+            patch.object(preflight, "ctx", preflight.Context()),
+        ):
+            self.assertEqual(
+                sandbox_agent_server.load_configuration()["REGION"], TEST_REGION
+            )
+            self.assertIn("no .env", preflight.check_env_file())
+            preflight.check_region()
+
+    def test_oci_auth_type_configuration(self) -> None:
+        """Accept the four auth types; a principal needs COMPARTMENT_ID for OCI models."""
+        cases = (
+            ({}, "api_key", None),
+            ({"OCI_AUTH_TYPE": "RESOURCE_PRINCIPAL"}, None, "COMPARTMENT_ID"),
+            (
+                {"OCI_AUTH_TYPE": "resource_principal", "COMPARTMENT_ID": "c"},
+                "resource_principal",
+                None,
+            ),
+            (
+                {
+                    "OCI_AUTH_TYPE": "oke_workload_identity",
+                    "MODEL_PROVIDER": "openai",
+                    "OPENAI_API_KEY": "test",
+                },
+                "oke_workload_identity",
+                None,
+            ),
+            (
+                {"OCI_AUTH_TYPE": "instance_principal", "COMPARTMENT_ID": "c"},
+                None,
+                None,
+            ),
+            ({"OCI_AUTH_TYPE": "password"}, None, "OCI_AUTH_TYPE"),
+        )
+        base = {"REGION": TEST_REGION, "PROJECT_ID": "p", "MODEL_ID": "m"}
+        for extra, auth_type, error in cases:
+            with (
+                self.subTest(extra=extra),
+                patch.object(demo_config, "load_dotenv"),
+                patch.dict(os.environ, base | extra, clear=True),
+            ):
+                if error:
+                    with self.assertRaisesRegex(SystemExit, error):
                         sandbox_agent_server.load_configuration()
-                    preflight.check_env_file()
-                    with self.assertRaisesRegex(preflight.CheckFailed, "REGION"):
-                        preflight.check_region()
+                    continue
+                settings = sandbox_agent_server.load_configuration()
+                if auth_type:
+                    self.assertEqual(settings["OCI_AUTH_TYPE"], auth_type)
+
+    def test_server_binding_requires_a_token_beyond_localhost(self) -> None:
+        """Refuse an exposed HOST without LOCUS_SERVER_API_KEY and a non-numeric PORT."""
+        base = {"REGION": TEST_REGION, "PROJECT_ID": "p", "MODEL_ID": "m"}
+        cases = (
+            ({"HOST": "0.0.0.0"}, "LOCUS_SERVER_API_KEY"),
+            ({"PORT": "http"}, "PORT"),
+            (
+                {"HOST": "0.0.0.0", "LOCUS_SERVER_API_KEY": "token", "PORT": "9000"},
+                None,
+            ),
+        )
+        for extra, error in cases:
+            with (
+                self.subTest(extra=extra),
+                patch.object(demo_config, "load_dotenv"),
+                patch.dict(os.environ, base | extra, clear=True),
+            ):
+                if error:
+                    with self.assertRaisesRegex(SystemExit, error):
+                        sandbox_agent_server.load_configuration()
+                    continue
+                settings = sandbox_agent_server.load_configuration()
+                self.assertEqual(
+                    (settings["HOST"], settings["PORT"]), ("0.0.0.0", "9000")
+                )
+                with patch.object(sandbox_agent_server, "AgentServer") as server_class:
+                    sandbox_agent_server.create_server(settings)
+                self.assertFalse(server_class.call_args.kwargs["allow_unauthenticated"])
 
     def test_model_provider_configuration(self) -> None:
         """Default to OCI, require OPENAI_API_KEY for OpenAI, reject other providers."""
@@ -131,11 +251,10 @@ class SandboxTests(unittest.TestCase):
                 self.subTest(provider_line=provider_line),
                 TemporaryDirectory() as directory,
             ):
-                env_file = Path(directory) / ".env"
-                env_file.write_text(
+                env_file = write_env_file(
+                    directory,
                     "PROJECT_ID=test-project\nMODEL_ID=test-model\n"
                     f"REGION={TEST_REGION}\n{provider_line}",
-                    encoding="utf-8",
                 )
                 with (
                     patch.dict(os.environ, extra_env, clear=True),
@@ -166,12 +285,11 @@ class SandboxTests(unittest.TestCase):
                         preflight.check_openai_key()
 
     def test_region_is_read_from_dotenv(self) -> None:
-        """Use the .env region for the direct demo, server, and preflight profile."""
+        """Fill in the region from .env for the direct demo, server, and preflight."""
         with TemporaryDirectory() as directory:
-            env_file = Path(directory) / ".env"
-            env_file.write_text(
+            env_file = write_env_file(
+                directory,
                 f'PROJECT_ID=test-project\nMODEL_ID=test-model\nREGION=" {TEST_REGION} "\n',
-                encoding="utf-8",
             )
             backend = Mock(sandbox_id="test-sandbox")
             backend.read_bytes.return_value = b"10\n20\n30\n"
@@ -179,7 +297,7 @@ class SandboxTests(unittest.TestCase):
                 output=b"60\n", timed_out=False, exit_code=0
             )
             with (
-                patch.dict(os.environ, {"REGION": "shell-region"}, clear=True),
+                patch.dict(os.environ, {}, clear=True),
                 patch.object(demo_config, "ENV_FILE", env_file),
                 patch.object(preflight, "ctx", preflight.Context()),
                 patch.object(
@@ -190,6 +308,7 @@ class SandboxTests(unittest.TestCase):
                 with patch.dict(os.environ, {"MODEL_ID": ""}):
                     sandbox_basics.main()
                 self.assertEqual(create.call_args.kwargs["region"], TEST_REGION)
+                self.assertEqual(create.call_args.kwargs["auth_type"], "api_key")
                 self.assertEqual(
                     sandbox_agent_server.load_configuration()["REGION"], TEST_REGION
                 )
@@ -248,13 +367,7 @@ class HttpAgentTests(unittest.IsolatedAsyncioTestCase):
                     ) as create,
                     patch.dict(os.environ, {"LOCUS_SERVER_API_KEY": ""}),
                 ):
-                    server = sandbox_agent_server.create_server(
-                        {
-                            "PROJECT_ID": "test-project",
-                            "MODEL_ID": "test-model",
-                            "REGION": TEST_REGION,
-                        }
-                    )
+                    server = sandbox_agent_server.create_server(make_settings())
                     async with httpx.AsyncClient(
                         transport=httpx.ASGITransport(app=server.app),
                         base_url="http://test",
@@ -308,7 +421,7 @@ class HttpAgentTests(unittest.IsolatedAsyncioTestCase):
             # Exhausting ScriptedModel raises after the first tool call.
             with self.assertRaises(AssertionError):
                 async for _ in sandbox_agent_server.SandboxAnalysisAgent(
-                    "project", "model", region=TEST_REGION
+                    make_settings()
                 ).run("Run demo."):
                     pass
         backend.close.assert_called_once()
@@ -330,7 +443,9 @@ class HttpAgentTests(unittest.IsolatedAsyncioTestCase):
             ) as create,
         ):
             async for _ in sandbox_agent_server.SandboxAnalysisAgent(
-                "project", "gpt-test", region=TEST_REGION, provider="openai"
+                make_settings(
+                    PROJECT_ID="project", MODEL_PROVIDER="openai", MODEL_ID="gpt-test"
+                )
             ).run("Run demo."):
                 pass
         openai_factory.assert_called_once_with(
@@ -340,6 +455,37 @@ class HttpAgentTests(unittest.IsolatedAsyncioTestCase):
         # The sandbox stays on OCI whichever provider serves the model.
         self.assertEqual(create.call_args.args[0], "project")
         self.assertEqual(create.call_args.kwargs["region"], TEST_REGION)
+        backend.close.assert_called_once()
+        self.assertTrue(model.closed)
+
+    async def test_principal_auth_reaches_model_and_sandbox(self) -> None:
+        """Pass a principal to both OCI clients, with no profile for the model."""
+        model = ClosableModel([tool_call("create_sandbox"), text("Sandbox ready.")])
+        backend = Mock(sandbox_id="test-sandbox")
+        with (
+            patch.object(
+                sandbox_agent_server, "OCIResponsesModel", return_value=model
+            ) as factory,
+            patch(
+                "sandbox_tools.OCISandboxBackend.create", return_value=backend
+            ) as create,
+        ):
+            async for _ in sandbox_agent_server.SandboxAnalysisAgent(
+                make_settings(
+                    OCI_AUTH_TYPE="oke_workload_identity",
+                    COMPARTMENT_ID=TEST_COMPARTMENT,
+                )
+            ).run("Run demo."):
+                pass
+        factory.assert_called_once_with(
+            model="test-model",
+            region=TEST_REGION,
+            project_ocid="test-project",
+            store=False,
+            auth_type="oke_workload_identity",
+            compartment_id=TEST_COMPARTMENT,
+        )
+        self.assertEqual(create.call_args.kwargs["auth_type"], "oke_workload_identity")
         backend.close.assert_called_once()
         self.assertTrue(model.closed)
 

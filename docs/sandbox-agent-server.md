@@ -26,7 +26,7 @@ docstrings become the tool schemas the model reads.
 ## Prerequisites
 
 - An environment set up with [uv](setup-uv.md) or [Conda](setup-conda.md).
-- `REGION` and `PROJECT_ID` in `.env`, for the sandbox.
+- `REGION` and `PROJECT_ID`, exported or in `.env`, for the sandbox.
 - A model configuration for one of the two providers, as described in
   [Choosing the model provider](#choosing-the-model-provider).
 - `python preflight.py` all green, including the model check.
@@ -47,17 +47,12 @@ python sandbox_agent_server.py
 │         OCI Sandboxes · OCI or OpenAI model          │
 ╰──────────────────────────────────────────────────────╯
 
-✓ PROJECT_ID is available.
-✓ MODEL_ID is available.
-✓ REGION is available.
-✓ MODEL_PROVIDER is available.
-▶ Model provider: oci · sandbox region: eu-frankfurt-1
+✓ Configuration check passed.
+▶ Model provider: oci · sandbox region: eu-frankfurt-1 · OCI authentication: api_key
 ▶ Starting HTTP server at http://127.0.0.1:8000
 ```
 
-With `MODEL_PROVIDER=openai`, the server also confirms
-`✓ OPENAI_API_KEY is available.` and prints `Model provider: openai`.
-It never prints the key or any other configuration value.
+The server never prints an API key, the project ID or the model ID.
 
 Leave it running and use a second terminal. Check that it is up:
 
@@ -208,7 +203,7 @@ Only `create_model` in `sandbox_agent_server.py`:
 | Locus class | `OCIResponsesModel` | `OpenAIModel` |
 | API | OCI Responses | OpenAI Responses (`api="responses"`) |
 | State on the provider | none (`store=False`) | none (`store=False`) |
-| Credentials | OCI profile `DEFAULT` | `OPENAI_API_KEY` |
+| Credentials | `OCI_AUTH_TYPE`: a profile or a principal | `OPENAI_API_KEY` |
 | Cleanup | `await model.aclose()` | `await model.close()` |
 
 Both providers use a Responses API with no stored state, so the agent loop
@@ -217,19 +212,65 @@ in cleanup.
 
 ## Configuration
 
-| Setting | Where | Default |
+Every setting is an **environment variable**. When you run locally, `.env`
+provides them; a variable you export in the shell takes precedence. In a
+container or on Kubernetes, the same variables come from the platform
+(ConfigMap and Secret) and no `.env` file is needed. The code is the same in
+both places.
+
+| Variable | Default | Purpose |
 | --- | --- | --- |
-| `REGION` | `.env` | required (sandbox, and the model with `oci`) |
-| `PROJECT_ID` | `.env` | required (sandbox, and the model with `oci`) |
-| `MODEL_PROVIDER` | `.env` | `oci` |
-| `MODEL_ID` | `.env` | required, e.g. `openai.gpt-oss-120b` for OCI or `gpt-6.1-sol` for OpenAI |
-| `OPENAI_API_KEY` | `.env` | required only with `MODEL_PROVIDER=openai` |
-| `LOCUS_SERVER_API_KEY` | `.env` | unset: no token needed on localhost |
-| OCI profile | Code | `DEFAULT` |
-| Host and port | `main()` | `127.0.0.1:8000` |
+| `REGION` | required | OCI region of the sandbox, and of the model with `oci` |
+| `PROJECT_ID` | required | Generative AI project that owns the sandboxes |
+| `MODEL_PROVIDER` | `oci` | `oci` or `openai` |
+| `MODEL_ID` | required | e.g. `openai.gpt-oss-120b` for OCI or `gpt-6.1-sol` for OpenAI |
+| `OPENAI_API_KEY` | none | Secret. Required only with `MODEL_PROVIDER=openai` |
+| `OCI_AUTH_TYPE` | `api_key` | `api_key`, `instance_principal`, `resource_principal` or `oke_workload_identity` |
+| `OCI_PROFILE` | `DEFAULT` | `~/.oci/config` profile, used only with `api_key` |
+| `COMPARTMENT_ID` | none | Required with a principal and `MODEL_PROVIDER=oci` |
+| `HOST` | `127.0.0.1` | Bind address. Use `0.0.0.0` in a container |
+| `PORT` | `8000` | Listening port |
+| `LOCUS_SERVER_API_KEY` | none | Secret. The bearer token clients send. Optional on localhost, **required** for any other `HOST` |
 
 If you set `LOCUS_SERVER_API_KEY`, add
 `-H 'Authorization: Bearer YOUR_SERVER_API_KEY'` to `/invoke` and `/stream`.
+
+### OCI authentication
+
+`OCI_AUTH_TYPE` decides how both the sandbox and the OCI model authenticate.
+Locus builds the right signer from it, so the code only passes the value on.
+
+| `OCI_AUTH_TYPE` | Where | Credentials |
+| --- | --- | --- |
+| `api_key` *(default)* | Your laptop | The `OCI_PROFILE` profile and its private key in `~/.oci/config` |
+| `instance_principal` | An OCI compute instance, such as an OKE node | The instance, through a dynamic group |
+| `resource_principal` | OCI Container Instances or Functions | The resource, through a dynamic group |
+| `oke_workload_identity` | An OKE pod | The pod's Kubernetes service account, with no key in the cluster |
+
+A principal has no `~/.oci/config` and no tenancy to derive a compartment
+from. That is why `COMPARTMENT_ID` is required when the model runs on OCI.
+IAM policies must grant that principal access to the sandboxes and, with
+`oci`, to the model. A principal works only inside OCI, so on a laptop keep
+`api_key`.
+
+### Running in a container
+
+The same variables, set by the platform instead of `.env`:
+
+```bash
+REGION=eu-frankfurt-1
+PROJECT_ID=ocid1.generativeaiproject.oc1.eu-frankfurt-1....
+COMPARTMENT_ID=ocid1.compartment.oc1....
+MODEL_PROVIDER=oci
+MODEL_ID=openai.gpt-oss-120b
+OCI_AUTH_TYPE=oke_workload_identity
+HOST=0.0.0.0
+PORT=8000
+LOCUS_SERVER_API_KEY=...   # from a Kubernetes Secret or OCI Vault
+```
+
+With `HOST=0.0.0.0`, the server refuses to start without
+`LOCUS_SERVER_API_KEY`, so an exposed agent always requires a token.
 
 ## Change the data, or the task
 
@@ -243,9 +284,11 @@ If you set `LOCUS_SERVER_API_KEY`, add
 
 | Symptom | Meaning |
 | --- | --- |
-| `✗ Missing configuration in .env: …` at startup | A required setting is empty, such as `OPENAI_API_KEY` with `MODEL_PROVIDER=openai`. |
-| `✗ MODEL_PROVIDER in .env must be 'oci' or 'openai'.` | Typo in `MODEL_PROVIDER`. Upper case is accepted. |
-| `Address already in use` | Port 8000 is taken (preflight check 13). |
+| `✗ Missing configuration: …` at startup | A required setting is not set, neither exported nor in `.env`. For example, `OPENAI_API_KEY` with `openai`, or `COMPARTMENT_ID` with a principal. |
+| `✗ MODEL_PROVIDER must be 'oci' or 'openai'.` | Typo in `MODEL_PROVIDER`. Upper case is accepted. |
+| `✗ OCI_AUTH_TYPE must be one of: …` | Typo in `OCI_AUTH_TYPE`. Upper case is accepted. |
+| `✗ HOST=… exposes the agent to the network` | Set `LOCUS_SERVER_API_KEY`, or use `HOST=127.0.0.1`. |
+| `Address already in use` | `PORT` is taken (preflight check 15). |
 | HTTP 401 or 404 from OpenAI in `message` | `OPENAI_API_KEY` is invalid, or `MODEL_ID` is not available to your OpenAI account. |
 | HTTP 401 | `LOCUS_SERVER_API_KEY` is set but the request has no bearer token. |
 | `success: false` or a failure explained in `message` | A tool failed (OCI permission, quota, or a script error). The server console shows which step failed. |

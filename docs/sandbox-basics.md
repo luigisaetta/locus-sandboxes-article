@@ -23,8 +23,8 @@ sandbox, checksums uploads, and stops and deletes the sandbox. See
 ## Prerequisites
 
 - An environment set up with [uv](setup-uv.md) or [Conda](setup-conda.md).
-- `PROJECT_ID` and `REGION` in `.env`.
-- `python preflight.py --skip-model` passing checks 1–7, 11 and 15–17.
+- `PROJECT_ID` and `REGION`, exported or in `.env`.
+- `python preflight.py --skip-model` passing checks 1–7, 11, 13 and 18–20.
   `MODEL_PROVIDER`, `MODEL_ID` and `OPENAI_API_KEY` don't matter here.
 
 ## Usage
@@ -61,7 +61,7 @@ in the demo is under it.
 ╰──────────────────────────────────────────────────────╯
 
 ▶ Checking required configuration…
-✓ PROJECT_ID and REGION are available. Configuration check passed.
+✓ PROJECT_ID and REGION are available. OCI authentication: api_key.
 
 ▶ Creating sandbox in eu-frankfurt-1 and waiting for RUNNING status…
 Sandbox created: sbx-xxxxxxxxxxxxxxxx
@@ -93,7 +93,7 @@ confirm that nothing is left running in your tenancy.
 
 | Message | Meaning |
 | --- | --- |
-| `✗ Missing PROJECT_ID…` | `.env` is missing or `PROJECT_ID` is empty. No OCI call was made. |
+| `✗ Missing configuration: …` | `PROJECT_ID` or `REGION` is not set, neither exported nor in `.env`. No OCI call was made. |
 | `RuntimeError: Command failed with exit code N` | A sandbox command returned a nonzero exit code. Its output is printed just above. |
 | `TimeoutError: Command timed out` | A command ran for more than 30 seconds. |
 | OCI `ServiceError` during creation | Authentication, permissions or quota. Run `python preflight.py`. |

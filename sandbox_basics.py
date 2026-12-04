@@ -2,7 +2,7 @@
 Author: L. Saetta
 Date last modified: 2026-12-04
 License: MIT
-Description: Demonstrate direct OCI sandbox operations using the shared demo configuration.
+Description: Demonstrate direct OCI sandbox operations, configured through environment variables.
 """
 
 from pathlib import Path
@@ -55,7 +55,7 @@ def main() -> None:
     """Validate configuration and run the sandbox demonstration.
 
     Raises:
-        SystemExit: If PROJECT_ID or REGION is missing or blank.
+        SystemExit: If REGION or PROJECT_ID is missing, or OCI_AUTH_TYPE is invalid.
         TimeoutError: If a demonstration command times out.
         RuntimeError: If a demonstration command exits with a nonzero status.
     """
@@ -74,7 +74,8 @@ def main() -> None:
     project_id = settings["PROJECT_ID"]
     region = settings["REGION"]
     print(
-        "\033[32m✓\033[0m PROJECT_ID and REGION are available. Configuration check passed.\n",
+        "\033[32m✓\033[0m PROJECT_ID and REGION are available. "
+        f"OCI authentication: {settings['OCI_AUTH_TYPE']}.\n",
         flush=True,
     )
 
@@ -86,7 +87,9 @@ def main() -> None:
     backend = OCISandboxBackend.create(
         project_id,
         region=region,
-        profile="DEFAULT",
+        # "api_key" signs with a ~/.oci/config profile; principals need no file.
+        auth_type=settings["OCI_AUTH_TYPE"],
+        profile=settings["OCI_PROFILE"],
         runtime="python-3.11",
         shape="SMALL",
         expiration="PT1H",

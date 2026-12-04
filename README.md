@@ -103,6 +103,9 @@ environment, the OCI API key and `.env`:
 
 Set `REGION` in `.env` to the OCI region that hosts your Generative AI project.
 For demo 2, also choose the model provider: `oci` (default) or `openai`.
+Every setting is an environment variable: `.env` fills in the ones you have
+not exported, and a container sets them directly, with no `.env` file. See
+[Configuration](docs/sandbox-agent-server.md#configuration).
 
 **2. Check every prerequisite, one at a time.**
 
@@ -141,8 +144,8 @@ output, the five tools, and how to change the data or the task.
 
 | Path | Contents |
 | --- | --- |
-| [`demo_config.py`](demo_config.py) | Reads `.env` and validates the settings needed by each demo. |
-| [`preflight.py`](preflight.py) | Checks prerequisites one at a time: Python, packages, `.env`, OCI profile, project, sandbox permissions, model. |
+| [`demo_config.py`](demo_config.py) | Reads the settings from environment variables (filled from `.env` locally) and validates them for each demo. |
+| [`preflight.py`](preflight.py) | Checks prerequisites one at a time: Python, packages, settings, OCI authentication, project, sandbox permissions, model. |
 | [`sandbox_basics.py`](sandbox_basics.py) | Demo 1: direct sandbox operations with a hand-written calculation script. |
 | [`sandbox_agent_server.py`](sandbox_agent_server.py) | Demo 2: model provider switch (`oci` or `openai`), agent lifecycle per request, `AgentServer`. |
 | [`sandbox_tools.py`](sandbox_tools.py) | `SandboxSession`: one sandbox per run, its operations exposed as Locus tools, `/workspace` path guard. |

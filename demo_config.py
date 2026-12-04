@@ -2,34 +2,77 @@
 Author: L. Saetta
 Date last modified: 2026-12-04
 License: MIT
-Description: Read shared dotenv settings and validate the configuration for each demo.
+Description: Read demo settings from environment variables, filled from .env when run locally.
 """
 
 import os
 from pathlib import Path
 
-from dotenv import dotenv_values, load_dotenv
+from dotenv import load_dotenv
 
 ENV_FILE = Path(__file__).with_name(".env")
 MODEL_PROVIDERS = ("oci", "openai")
+# "api_key" signs requests with a profile in ~/.oci/config (local runs).
+# The others use the identity OCI gives the workload: a compute instance,
+# a resource such as a container instance or function, or an OKE pod.
+OCI_AUTH_TYPES = (
+    "api_key",
+    "instance_principal",
+    "resource_principal",
+    "oke_workload_identity",
+)
+PRINCIPAL_AUTH_TYPES = OCI_AUTH_TYPES[1:]
+LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1")
 
 
 def read_configuration() -> dict[str, str]:
-    """Read settings for the demos and the preflight checks.
+    """Read every demo setting from the environment.
+
+    Variables already exported (by a shell, a container, or Kubernetes) win.
+    Locally, .env fills in the ones that are missing; in a container there is
+    usually no .env and nothing is loaded from a file.
 
     Returns:
-        The trimmed settings, including any empty values for validation.
+        The trimmed settings, with defaults applied and empty values kept
+        for validation. Secrets stay in the environment and are not returned.
     """
-    # Keep exported variables in place and make .env credentials available to the SDKs.
-    load_dotenv(ENV_FILE)
+    load_dotenv(ENV_FILE)  # Never overrides variables that are already set.
+
+    def setting(name: str, default: str = "") -> str:
+        """Read one variable, trimmed, falling back to a default when blank.
+
+        Args:
+            name: Environment variable name.
+            default: Value used when the variable is missing or blank.
+
+        Returns:
+            The trimmed value, or the default.
+        """
+        return os.getenv(name, "").strip() or default
+
     return {
-        "PROJECT_ID": os.getenv("PROJECT_ID", "").strip(),
-        # The target region must be set in this file, even if the shell exports it.
-        "REGION": (dotenv_values(ENV_FILE).get("REGION") or "").strip(),
-        "MODEL_ID": os.getenv("MODEL_ID", "").strip(),
-        "MODEL_PROVIDER": os.getenv("MODEL_PROVIDER", "oci").strip().lower(),
-        "OPENAI_API_KEY": os.getenv("OPENAI_API_KEY", "").strip(),
+        "REGION": setting("REGION"),
+        "PROJECT_ID": setting("PROJECT_ID"),
+        "MODEL_PROVIDER": setting("MODEL_PROVIDER", "oci").lower(),
+        "MODEL_ID": setting("MODEL_ID"),
+        "OCI_AUTH_TYPE": setting("OCI_AUTH_TYPE", "api_key").lower(),
+        "OCI_PROFILE": setting("OCI_PROFILE", "DEFAULT"),
+        "COMPARTMENT_ID": setting("COMPARTMENT_ID"),
+        "HOST": setting("HOST", "127.0.0.1"),
+        "PORT": setting("PORT", "8000"),
     }
+
+
+def is_set(name: str) -> bool:
+    """Tell whether a secret is set, without returning its value.
+
+    Args:
+        name: Environment variable name, such as OPENAI_API_KEY.
+
+    Returns:
+        True if the variable holds a nonblank value.
+    """
+    return bool(os.getenv(name, "").strip())
 
 
 def load_configuration(*, require_model: bool = False) -> dict[str, str]:
@@ -39,23 +82,33 @@ def load_configuration(*, require_model: bool = False) -> dict[str, str]:
         require_model: Whether to also validate the agent's model settings.
 
     Returns:
-        The required demo settings, with the API key left in the environment.
+        The validated settings. API keys stay in the environment.
 
     Raises:
-        SystemExit: If a required setting is missing or the model provider is invalid.
+        SystemExit: If a required setting is missing or has an invalid value.
     """
     settings = read_configuration()
-    required = ("PROJECT_ID", "REGION")
+    if settings["OCI_AUTH_TYPE"] not in OCI_AUTH_TYPES:
+        raise SystemExit(
+            f"✗ OCI_AUTH_TYPE must be one of: {', '.join(OCI_AUTH_TYPES)}."
+        )
+    required = ["REGION", "PROJECT_ID"]
     provider = settings["MODEL_PROVIDER"]
     if require_model:
         if provider not in MODEL_PROVIDERS:
-            raise SystemExit("✗ MODEL_PROVIDER in .env must be 'oci' or 'openai'.")
-        required = ("PROJECT_ID", "MODEL_ID", "REGION", "MODEL_PROVIDER")
+            raise SystemExit("✗ MODEL_PROVIDER must be 'oci' or 'openai'.")
+        required.append("MODEL_ID")
+        if provider == "oci" and settings["OCI_AUTH_TYPE"] in PRINCIPAL_AUTH_TYPES:
+            # With a principal there is no profile to derive the compartment from.
+            required.append("COMPARTMENT_ID")
 
     missing = [name for name in required if not settings[name]]
-    if require_model and provider == "openai" and not settings["OPENAI_API_KEY"]:
+    if require_model and provider == "openai" and not is_set("OPENAI_API_KEY"):
         # The OpenAI client reads the key from the environment.
         missing.append("OPENAI_API_KEY")
     if missing:
-        raise SystemExit(f"✗ Missing configuration in .env: {', '.join(missing)}")
-    return {name: settings[name] for name in required}
+        raise SystemExit(
+            f"✗ Missing configuration: {', '.join(missing)}. "
+            "Export it, or set it in .env when running locally."
+        )
+    return settings

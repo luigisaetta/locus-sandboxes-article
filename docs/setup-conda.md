@@ -85,7 +85,7 @@ region=eu-frankfurt-1
 ```
 
 This file lives outside the repository and provides authentication. The
-demos select the target region using `REGION` in the repository's `.env`.
+demos select the target region using `REGION` (set in `.env`).
 
 ## 4. Configure the demos
 
@@ -139,8 +139,14 @@ for both the sandbox and the model, and no OpenAI key is needed. With
 input file, are sent to OpenAI. For details, see
 [Choosing the model provider](sandbox-agent-server.md#choosing-the-model-provider).
 
-`REGION` comes directly from `.env`. For the other settings, existing process
-environment variables take precedence over their `.env` values.
+Every setting is an environment variable, and `.env` only fills in the ones
+you have not exported. A variable exported in your shell takes precedence over
+`.env`; if an edit seems ignored, check `env | grep NAME`. The OCI
+authentication, server address and token settings (`OCI_AUTH_TYPE`, `HOST`,
+`PORT`, `LOCUS_SERVER_API_KEY`) have defaults that suit a laptop. They are
+listed, commented out, in `.env.example`. See
+[Configuration](sandbox-agent-server.md#configuration) for the full list and for
+running in a container.
 
 `.env` is ignored by Git; `.env.example` contains placeholders for publication.
 The server binds to `127.0.0.1:8000`. To require a token, add this to `.env`
@@ -162,7 +168,7 @@ python preflight.py
 ```
 
 It checks every prerequisite one at a time: the Python version, packages,
-`.env` and `REGION`, the `DEFAULT` profile and its key, port 8000, OCI authentication,
+the settings and `REGION`, the OCI profile and its key, `HOST` and `PORT`, OCI authentication,
 the Generative AI project, sandbox permissions, and finally one short call
 to `MODEL_ID` through the provider you chose. Each item gets a green ✓ or a red ✗
 with a hint. It never creates a sandbox. Use `--skip-model` to avoid the

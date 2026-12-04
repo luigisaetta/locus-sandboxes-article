@@ -2,7 +2,7 @@
 Author: L. Saetta
 Date last modified: 2026-12-04
 License: MIT
-Description: Expose tools for an OCI sandbox in the region supplied by the agent.
+Description: Expose OCI sandbox tools, with region and OCI authentication supplied by the agent.
 """
 
 from pathlib import Path, PurePosixPath
@@ -17,18 +17,28 @@ COMMAND_TIMEOUT_SECONDS = 30
 class SandboxSession:
     """Own one sandbox and expose its operations as Locus tools."""
 
-    def __init__(
-        self, project_id: str, *, region: str, input_file: Path | None = None
+    def __init__(  # pylint: disable=too-many-arguments
+        self,
+        project_id: str,
+        *,
+        region: str,
+        auth_type: str = "api_key",
+        profile: str = "DEFAULT",
+        input_file: Path | None = None,
     ) -> None:
         """Initialize a session without creating cloud resources.
 
         Args:
             project_id: OCI Generative AI project OCID that owns the sandbox.
             region: OCI region where the sandbox is created.
+            auth_type: How to authenticate with OCI: "api_key" or a principal.
+            profile: ~/.oci/config profile, used only with "api_key".
             input_file: Optional local input to upload into /workspace on creation.
         """
         self.project_id = project_id
         self.region = region
+        # Locus builds the signer: the profile for "api_key", else the principal.
+        self.oci_auth = {"auth_type": auth_type, "profile": profile}
         self.input_file = input_file
         self._backend: OCISandboxBackend | None = None
         self._closed = False
@@ -88,7 +98,7 @@ class SandboxSession:
             self._backend = OCISandboxBackend.create(
                 self.project_id,
                 region=self.region,
-                profile="DEFAULT",
+                **self.oci_auth,
                 runtime="python-3.11",
                 shape="SMALL",
                 expiration="PT1H",

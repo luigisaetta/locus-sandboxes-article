@@ -2,7 +2,7 @@
 Author: L. Saetta
 Date last modified: 2026-12-04
 License: MIT
-Description: Check shared demo settings, OCI access, and the chosen model provider.
+Description: Check settings from the environment, OCI access, and the chosen model provider.
 """
 
 # Checks report success or failure and skip checks with unmet prerequisites.
@@ -24,8 +24,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 INPUT_FILE = ROOT / "data" / "numbers.txt"
-PROFILE = "DEFAULT"
-HOST, PORT = "127.0.0.1", 8000
 MIN_PYTHON = (3, 11)
 MIN_OCI = (2, 189, 0)
 LOCUS_MAJOR = 6
@@ -63,6 +61,7 @@ class Context:  # pylint: disable=too-few-public-methods
 
     settings: dict[str, str]
     oci_config: dict
+    oci_kwargs: dict  # extra client arguments, such as a principal's signer
     oci: object
 
 
@@ -194,35 +193,35 @@ def check_imports() -> str:
 
 
 def check_env_file() -> str:
-    """Load .env with existing environment variables taking precedence.
+    """Read the settings from the environment, filling gaps from .env.
+
+    A missing .env is not an error: in a container the settings arrive as
+    environment variables, and the next checks validate them one by one.
 
     Returns:
-        A confirmation that the environment file was loaded.
-
-    Raises:
-        CheckFailed: If .env is missing.
+        Where the settings come from.
     """
     # Import after checking dependencies so missing packages get a preflight result.
     import demo_config  # pylint: disable=import-outside-toplevel
 
-    if not demo_config.ENV_FILE.is_file():
-        raise CheckFailed("No .env file. Create it with: cp .env.example .env")
     ctx.settings = demo_config.read_configuration()
-    return ".env found and loaded"
+    if demo_config.ENV_FILE.is_file():
+        return ".env loaded; exported variables take precedence"
+    return "no .env file: using exported environment variables only"
 
 
 def check_region() -> str:
-    """Require an OCI region in .env.
+    """Require an OCI region.
 
     Returns:
         A confirmation that REGION is set.
 
     Raises:
-        CheckFailed: If REGION is missing or blank in .env.
+        CheckFailed: If REGION is missing or blank.
     """
     if not ctx.settings["REGION"]:
-        raise CheckFailed("REGION is missing or blank. Set it in .env.")
-    return "REGION is set in .env"
+        raise CheckFailed("REGION is missing. Export it, or set it in .env.")
+    return "REGION is set"
 
 
 def check_project_id() -> str:
@@ -236,7 +235,7 @@ def check_project_id() -> str:
     """
     value = ctx.settings["PROJECT_ID"]
     if not value:
-        raise CheckFailed("PROJECT_ID is empty. Set it in .env.")
+        raise CheckFailed("PROJECT_ID is missing. Export it, or set it in .env.")
     if looks_like_placeholder(value):
         raise CheckFailed("PROJECT_ID still holds the .env.example placeholder.")
     if not value.startswith("ocid1.generativeaiproject."):
@@ -276,7 +275,7 @@ def check_model_id() -> str:
     """
     value = ctx.settings["MODEL_ID"]
     if not value:
-        raise CheckFailed("MODEL_ID is empty. Set it in .env (needed by the agent).")
+        raise CheckFailed("MODEL_ID is missing. Export it, or set it in .env.")
     if looks_like_placeholder(value):
         raise CheckFailed("MODEL_ID still holds the .env.example placeholder.")
     if value.startswith(("oci:", "openai:")):
@@ -298,45 +297,97 @@ def check_openai_key() -> str:
     """
     if ctx.settings["MODEL_PROVIDER"] != "openai":
         raise CheckNotNeeded("not needed with MODEL_PROVIDER=oci")
-    value = ctx.settings["OPENAI_API_KEY"]
+    value = os.getenv("OPENAI_API_KEY", "").strip()
     if not value:
-        raise CheckFailed("OPENAI_API_KEY is empty. Set it in .env.")
+        raise CheckFailed("OPENAI_API_KEY is missing. Export it, or set it in .env.")
     if looks_like_placeholder(value):
         raise CheckFailed("OPENAI_API_KEY still holds the .env.example placeholder.")
     return "OPENAI_API_KEY is set"
 
 
+def check_auth_type() -> str:
+    """Validate OCI_AUTH_TYPE, which defaults to "api_key".
+
+    Returns:
+        The selected authentication and where it works.
+
+    Raises:
+        CheckFailed: If OCI_AUTH_TYPE is not a supported value.
+    """
+    import demo_config  # pylint: disable=import-outside-toplevel
+
+    auth_type = ctx.settings["OCI_AUTH_TYPE"]
+    if auth_type == "api_key":
+        return "api_key: signs with a ~/.oci/config profile"
+    if auth_type in demo_config.PRINCIPAL_AUTH_TYPES:
+        return f"{auth_type}: uses the workload's identity (runs inside OCI only)"
+    raise CheckFailed(
+        f"OCI_AUTH_TYPE must be one of: {', '.join(demo_config.OCI_AUTH_TYPES)}."
+    )
+
+
+def check_compartment_id() -> str:
+    """Require COMPARTMENT_ID when the OCI model is called with a principal.
+
+    Returns:
+        A confirmation that COMPARTMENT_ID looks like a compartment or tenancy OCID.
+
+    Raises:
+        CheckNotNeeded: With api_key auth, or when the model runs on OpenAI.
+        CheckFailed: If COMPARTMENT_ID is missing or is not an OCID.
+    """
+    if ctx.settings["OCI_AUTH_TYPE"] == "api_key":
+        raise CheckNotNeeded("not needed with OCI_AUTH_TYPE=api_key")
+    if ctx.settings["MODEL_PROVIDER"] != "oci":
+        raise CheckNotNeeded("not needed with MODEL_PROVIDER=openai")
+    value = ctx.settings["COMPARTMENT_ID"]
+    if not value:
+        raise CheckFailed(
+            "COMPARTMENT_ID is missing. A principal has no profile to derive it "
+            "from: export the compartment OCID of the project."
+        )
+    if not value.startswith(("ocid1.compartment.", "ocid1.tenancy.")):
+        raise CheckFailed("COMPARTMENT_ID must be a compartment or tenancy OCID.")
+    return "COMPARTMENT_ID is set"
+
+
 def check_oci_profile() -> str:
-    """Validate the DEFAULT profile and its private key file.
+    """Validate the OCI_PROFILE profile and its private key file.
 
     Returns:
         A confirmation that the profile and private key were found and validated.
 
     Raises:
+        CheckNotNeeded: If OCI authentication uses a principal instead of a profile.
         CheckFailed: If the config, profile, or key file is missing or the
             profile is invalid.
     """
+    if ctx.settings["OCI_AUTH_TYPE"] != "api_key":
+        raise CheckNotNeeded(
+            f"not used with OCI_AUTH_TYPE={ctx.settings['OCI_AUTH_TYPE']}"
+        )
     oci = ctx.oci
+    profile = ctx.settings["OCI_PROFILE"]
     try:
-        config = oci.config.from_file(profile_name=PROFILE)
+        config = oci.config.from_file(profile_name=profile)
     except oci.exceptions.ConfigFileNotFound as exc:
         raise CheckFailed(
             "~/.oci/config not found. See docs/setup-conda.md, step 3."
         ) from exc
     except oci.exceptions.ProfileNotFound as exc:
         raise CheckFailed(
-            f"Profile [{PROFILE}] is missing from ~/.oci/config."
+            f"Profile [{profile}] is missing from ~/.oci/config."
         ) from exc
     config["region"] = ctx.settings["REGION"]
     try:
         oci.config.validate_config(config)
     except oci.exceptions.InvalidConfig as exc:
-        raise CheckFailed(f"Profile [{PROFILE}] is invalid: {exc}") from exc
+        raise CheckFailed(f"Profile [{profile}] is invalid: {exc}") from exc
     key_file = Path(os.path.expanduser(config.get("key_file", "")))
     if "key_file" in config and not key_file.is_file():
-        raise CheckFailed(f"key_file of [{PROFILE}] does not exist: {key_file}")
-    ctx.oci_config = config
-    return f"~/.oci/config [{PROFILE}] is valid; private key found"
+        raise CheckFailed(f"key_file of [{profile}] does not exist: {key_file}")
+    ctx.oci_config, ctx.oci_kwargs = config, {}
+    return f"~/.oci/config [{profile}] is valid; private key found"
 
 
 def check_input_file() -> str:
@@ -364,23 +415,49 @@ def check_input_file() -> str:
 
 
 def check_port() -> str:
-    """Ensure the agent server can bind to 127.0.0.1:8000.
+    """Ensure the agent server can bind to HOST:PORT.
 
     Returns:
         A confirmation that the server address is available.
 
     Raises:
-        CheckFailed: If the socket cannot bind to the server address.
+        CheckFailed: If PORT is not a number or the address cannot be bound.
     """
+    host, port = ctx.settings["HOST"], ctx.settings["PORT"]
+    if not port.isdigit() or not 0 < int(port) < 65536:
+        raise CheckFailed("PORT must be a TCP port number, such as 8000.")
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         try:
-            sock.bind((HOST, PORT))
+            sock.bind((host, int(port)))
         except OSError as exc:
             raise CheckFailed(
-                f"{HOST}:{PORT} is in use. Stop the process using it "
-                f"(lsof -i :{PORT}) before starting the agent server."
+                f"Cannot listen on {host}:{port} ({exc.strerror}). Stop the process "
+                f"using it (lsof -i :{port}) or change HOST/PORT."
             ) from exc
-    return f"{HOST}:{PORT} is free for the agent server"
+    return f"{host}:{port} is free for the agent server"
+
+
+def check_server_key() -> str:
+    """Require LOCUS_SERVER_API_KEY when the server listens beyond localhost.
+
+    Returns:
+        A confirmation that clients must send a bearer token.
+
+    Raises:
+        CheckNotNeeded: If the server listens on localhost and no key is set.
+        CheckFailed: If HOST exposes the server and the key is missing.
+    """
+    import demo_config  # pylint: disable=import-outside-toplevel
+
+    key_set = demo_config.is_set("LOCUS_SERVER_API_KEY")
+    if key_set:
+        return "LOCUS_SERVER_API_KEY is set: clients must send a bearer token"
+    if ctx.settings["HOST"] in demo_config.LOOPBACK_HOSTS:
+        raise CheckNotNeeded(f"optional while HOST={ctx.settings['HOST']}")
+    raise CheckFailed(
+        f"HOST={ctx.settings['HOST']} exposes the agent to the network: "
+        "set LOCUS_SERVER_API_KEY."
+    )
 
 
 def check_curl() -> str:
@@ -420,21 +497,46 @@ def explain(exc: Exception) -> str:
 
 
 def check_oci_auth() -> str:
-    """Make one signed, read-only Identity call with the API key.
+    """Authenticate with OCI the same way the demos do.
+
+    With api_key, this makes one signed, read-only Identity call. With a
+    principal, it builds the principal's signer, which only works inside OCI;
+    the project check that follows proves the signer is accepted.
 
     Returns:
         A confirmation that authentication succeeded in the configured region.
 
     Raises:
-        CheckFailed: If the Identity client cannot authenticate the request.
+        CheckFailed: If OCI rejects the credentials or the principal is unavailable.
     """
     oci = ctx.oci
+    auth_type = ctx.settings["OCI_AUTH_TYPE"]
+    if auth_type == "api_key":
+        try:
+            client = oci.identity.IdentityClient(ctx.oci_config, timeout=(10, 30))
+            client.get_user(ctx.oci_config["user"])
+        except Exception as exc:
+            raise CheckFailed(f"OCI rejected the API key: {explain(exc)}") from exc
+        return f"API-key authentication accepted ({ctx.oci_config['region']})"
+
+    signers = oci.auth.signers
+    factories = {
+        "instance_principal": signers.InstancePrincipalsSecurityTokenSigner,
+        "resource_principal": signers.get_resource_principals_signer,
+        "oke_workload_identity": (
+            signers.get_oke_workload_identity_resource_principal_signer
+        ),
+    }
     try:
-        client = oci.identity.IdentityClient(ctx.oci_config, timeout=(10, 30))
-        client.get_user(ctx.oci_config["user"])
+        signer = factories[auth_type]()
     except Exception as exc:
-        raise CheckFailed(f"OCI rejected the API key: {explain(exc)}") from exc
-    return f"API-key authentication accepted ({ctx.oci_config['region']})"
+        raise CheckFailed(
+            f"No {auth_type} is available here: {explain(exc)}. "
+            "Principals work only inside OCI; use OCI_AUTH_TYPE=api_key locally."
+        ) from exc
+    ctx.oci_config = {"region": ctx.settings["REGION"]}
+    ctx.oci_kwargs = {"signer": signer}
+    return f"{auth_type} signer obtained ({ctx.settings['REGION']})"
 
 
 def check_project() -> str:
@@ -449,7 +551,9 @@ def check_project() -> str:
     """
     oci = ctx.oci
     try:
-        client = oci.generative_ai.GenerativeAiClient(ctx.oci_config, timeout=(10, 30))
+        client = oci.generative_ai.GenerativeAiClient(
+            ctx.oci_config, timeout=(10, 30), **ctx.oci_kwargs
+        )
         project = client.get_generative_ai_project(ctx.settings["PROJECT_ID"]).data
     except Exception as exc:
         raise CheckFailed(
@@ -477,7 +581,9 @@ def check_sandbox_api() -> str:
     )
 
     try:
-        client = GenerativeAiSandboxClient(ctx.oci_config, timeout=(10, 30))
+        client = GenerativeAiSandboxClient(
+            ctx.oci_config, timeout=(10, 30), **ctx.oci_kwargs
+        )
         items = client.list_sandboxes(
             project_id=ctx.settings["PROJECT_ID"], limit=50
         ).data
@@ -519,12 +625,7 @@ def check_model() -> str:
 
     async def ping() -> None:
         """Send a readiness prompt and close the model client."""
-        model = create_model(
-            provider,
-            ctx.settings["MODEL_ID"],
-            project_id=ctx.settings["PROJECT_ID"],
-            region=ctx.settings["REGION"],
-        )
+        model = create_model(ctx.settings)
         try:
             prompt = [Message.user("Reply with the single word: ready")]
             await asyncio.wait_for(model.complete(prompt), timeout=60)
@@ -552,19 +653,26 @@ CHECKS: dict[str, Check] = {
     "imports": Check(
         "Demo dependencies importable", check_imports, ("locus", "oci_sdk")
     ),
-    "env": Check(".env configuration file", check_env_file, ("imports",)),
+    "env": Check("Configuration source", check_env_file, ("imports",)),
     "region": Check("REGION", check_region, ("env",)),
     "project_id": Check("PROJECT_ID", check_project_id, ("env",)),
     "provider": Check("MODEL_PROVIDER", check_provider, ("env",)),
     "model_id": Check("MODEL_ID", check_model_id, ("provider",)),
     "openai_key": Check("OPENAI_API_KEY", check_openai_key, ("provider",)),
+    "auth_type": Check("OCI_AUTH_TYPE", check_auth_type, ("env",)),
+    "compartment": Check(
+        "COMPARTMENT_ID", check_compartment_id, ("auth_type", "provider")
+    ),
     "profile": Check(
-        f"OCI profile [{PROFILE}]", check_oci_profile, ("oci_sdk", "region")
+        "OCI profile", check_oci_profile, ("oci_sdk", "region", "auth_type")
     ),
     "input": Check("Agent input file", check_input_file),
-    "port": Check("HTTP port", check_port),
+    "port": Check("HOST and PORT", check_port, ("env",)),
+    "server_key": Check("LOCUS_SERVER_API_KEY", check_server_key, ("env",)),
     "curl": Check("curl", check_curl),
-    "auth": Check("OCI authentication", check_oci_auth, ("profile",), remote=True),
+    "auth": Check(
+        "OCI authentication", check_oci_auth, ("region", "profile"), remote=True
+    ),
     "project": Check(
         "Generative AI project", check_project, ("auth", "project_id"), remote=True
     ),
@@ -575,7 +683,10 @@ CHECKS: dict[str, Check] = {
         "Model answers",
         check_model,
         ("model_id",),
-        needs_by_provider={"oci": ("auth", "project"), "openai": ("openai_key",)},
+        needs_by_provider={
+            "oci": ("auth", "project", "compartment"),
+            "openai": ("openai_key",),
+        },
         remote=True,
         model=True,
     ),
@@ -613,7 +724,8 @@ def skip_reason(
     if check.model and args.skip_model:
         return "skipped: --skip-model"
     for need in needs_of(check):
-        if status.get(need) != "ok":
+        # A check that does not apply ("n/a") does not block the ones after it.
+        if status.get(need) not in ("ok", "n/a"):
             return f"skipped: needs '{CHECKS[need].title}'"
     return None
 
