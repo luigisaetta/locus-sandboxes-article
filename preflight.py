@@ -2,7 +2,7 @@
 Author: L. Saetta
 Date last modified: 2026-12-04
 License: MIT
-Description: Check demo prerequisites locally, on OCI, and with the chosen model provider.
+Description: Check shared demo settings, OCI access, and the chosen model provider.
 """
 
 # Checks report success or failure and skip checks with unmet prerequisites.
@@ -12,6 +12,7 @@ Description: Check demo prerequisites locally, on OCI, and with the chosen model
 from __future__ import annotations
 
 import argparse
+import asyncio
 import os
 import shutil
 import socket
@@ -22,7 +23,6 @@ from importlib import metadata
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-ENV_FILE = ROOT / ".env"
 INPUT_FILE = ROOT / "data" / "numbers.txt"
 PROFILE = "DEFAULT"
 HOST, PORT = "127.0.0.1", 8000
@@ -58,7 +58,7 @@ class Check:
     model: bool = False
 
 
-class Context:
+class Context:  # pylint: disable=too-few-public-methods
     """Values discovered by earlier checks and reused by later ones."""
 
     settings: dict[str, str]
@@ -159,7 +159,7 @@ def check_oci_sdk() -> str:
         raise CheckFailed(
             f"oci {version} found; 2.189.0 or newer is needed for OCI Sandboxes."
         )
-    import oci  # noqa: PLC0415
+    import oci  # pylint: disable=import-outside-toplevel
 
     ctx.oci = oci
     return f"oci {version} (with generative_ai_sandbox)"
@@ -202,17 +202,12 @@ def check_env_file() -> str:
     Raises:
         CheckFailed: If .env is missing.
     """
-    if not ENV_FILE.is_file():
-        raise CheckFailed("No .env file. Create it with: cp .env.example .env")
-    from dotenv import dotenv_values, load_dotenv  # noqa: PLC0415
+    # Import after checking dependencies so missing packages get a preflight result.
+    import demo_config  # pylint: disable=import-outside-toplevel
 
-    load_dotenv(ENV_FILE)
-    ctx.settings = {
-        name: os.getenv(name, "").strip()
-        for name in ("PROJECT_ID", "MODEL_ID", "OPENAI_API_KEY")
-    }
-    ctx.settings["MODEL_PROVIDER"] = os.getenv("MODEL_PROVIDER", "oci").strip().lower()
-    ctx.settings["REGION"] = (dotenv_values(ENV_FILE).get("REGION") or "").strip()
+    if not demo_config.ENV_FILE.is_file():
+        raise CheckFailed("No .env file. Create it with: cp .env.example .env")
+    ctx.settings = demo_config.read_configuration()
     return ".env found and loaded"
 
 
@@ -477,7 +472,9 @@ def check_sandbox_api() -> str:
     Raises:
         CheckFailed: If the client cannot list the project's sandboxes.
     """
-    from oci.generative_ai_sandbox import GenerativeAiSandboxClient  # noqa: PLC0415
+    from oci.generative_ai_sandbox import (  # pylint: disable=import-outside-toplevel
+        GenerativeAiSandboxClient,
+    )
 
     try:
         client = GenerativeAiSandboxClient(ctx.oci_config, timeout=(10, 30))
@@ -510,11 +507,13 @@ def check_model() -> str:
     Raises:
         CheckFailed: If the model request fails or takes longer than a minute.
     """
-    import asyncio  # noqa: PLC0415
+    # Load optional SDKs only after the dependency checks have passed.
+    from locus.core.messages import Message  # pylint: disable=import-outside-toplevel
 
-    from locus.core.messages import Message  # noqa: PLC0415
-
-    from sandbox_agent_server import close_model, create_model  # noqa: PLC0415
+    from sandbox_agent_server import (  # pylint: disable=import-outside-toplevel
+        close_model,
+        create_model,
+    )
 
     provider = ctx.settings["MODEL_PROVIDER"]
 
@@ -596,6 +595,29 @@ def needs_of(check: Check) -> tuple[str, ...]:
     return check.needs + (check.needs_by_provider or {}).get(provider, ())
 
 
+def skip_reason(
+    check: Check, status: dict[str, str], args: argparse.Namespace
+) -> str | None:
+    """Find the first reason a check should be skipped.
+
+    Args:
+        check: The check about to run.
+        status: Results of earlier checks, keyed by their identifiers.
+        args: The parsed preflight options.
+
+    Returns:
+        A skip message, or None if the check can run.
+    """
+    if check.remote and args.offline:
+        return "skipped: --offline"
+    if check.model and args.skip_model:
+        return "skipped: --skip-model"
+    for need in needs_of(check):
+        if status.get(need) != "ok":
+            return f"skipped: needs '{CHECKS[need].title}'"
+    return None
+
+
 def main() -> int:
     """Run the checks in order and print a summary.
 
@@ -625,13 +647,7 @@ def main() -> int:
     width = len(str(len(CHECKS)))
     for index, (key, check) in enumerate(CHECKS.items(), start=1):
         label = f"[{index:>{width}}/{len(CHECKS)}] {check.title}"
-        reason = None
-        if check.remote and args.offline:
-            reason = "skipped: --offline"
-        elif check.model and args.skip_model:
-            reason = "skipped: --skip-model"
-        elif failed := [need for need in needs_of(check) if status.get(need) != "ok"]:
-            reason = f"skipped: needs '{CHECKS[failed[0]].title}'"
+        reason = skip_reason(check, status, args)
         if reason:
             status[key] = "skip"
             print(f"  {YELLOW}–{RESET} {label}  {DIM}{reason}{RESET}")
@@ -647,7 +663,8 @@ def main() -> int:
         except CheckFailed as exc:
             status[key] = "fail"
             print(f"  {RED}✗{RESET} {label}\n      {RED}→ {exc}{RESET}")
-        except Exception as exc:  # unexpected: report, keep going
+        # Report unexpected check failures while continuing independent checks.
+        except Exception as exc:  # pylint: disable=broad-exception-caught
             status[key] = "fail"
             print(
                 f"  {RED}✗{RESET} {label}\n      {RED}→ Unexpected error: {exc}{RESET}"

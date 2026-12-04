@@ -41,12 +41,22 @@ uv python install 3.11
 uv venv --python 3.11 .venv
 source .venv/bin/activate
 uv pip install --python .venv/bin/python -r requirements.txt
+uv pip install --python .venv/bin/python -r requirements-dev.txt
 ```
 
 The explicit interpreter path ensures installation targets this repository's
 `.venv`. `requirements.txt` includes `python-dotenv` and Locus with its `oci`,
 `oci-sandbox`, and `server` extras. These install the OCI provider, sandbox
 support, and HTTP server dependencies.
+
+`requirements-dev.txt` installs Black and Pylint in the same virtual environment.
+Run both from the repository root before finishing a Python change. Fix any
+reported issues and rerun the checks.
+
+```bash
+python -m black *.py
+python -m pylint *.py
+```
 
 This repository uses a requirements file. It does not need `uv init`,
 `uv add`, or `uv sync`. The commands follow uv's documentation for

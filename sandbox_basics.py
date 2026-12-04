@@ -2,17 +2,15 @@
 Author: L. Saetta
 Date last modified: 2026-12-04
 License: MIT
-Description: Demonstrate OCI sandbox operations in the region configured in .env.
+Description: Demonstrate direct OCI sandbox operations using the shared demo configuration.
 """
 
-import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from dotenv import dotenv_values, load_dotenv
 from locus.harness import OCISandboxBackend
 
-ENV_FILE = Path(__file__).with_name(".env")
+from demo_config import load_configuration
 
 # The script executed inside the sandbox.
 # No LLM in this demo: the script is written by hand, not generated.
@@ -70,17 +68,9 @@ def main() -> None:
 
     # Check required configuration before creating any cloud resources.
     print("▶ Checking required configuration…", flush=True)
-    load_dotenv(ENV_FILE)
-    project_id = os.getenv("PROJECT_ID", "").strip()
-    region = (dotenv_values(ENV_FILE).get("REGION") or "").strip()
-    if not project_id:
-        raise SystemExit(
-            "✗ Missing PROJECT_ID. Set PROJECT_ID in the .env file next to this script."
-        )
-    if not region:
-        raise SystemExit(
-            "✗ Missing REGION. Set REGION in the .env file next to this script."
-        )
+    settings = load_configuration()
+    project_id = settings["PROJECT_ID"]
+    region = settings["REGION"]
     print(
         "\033[32m✓\033[0m PROJECT_ID and REGION are available. Configuration check passed.\n",
         flush=True,

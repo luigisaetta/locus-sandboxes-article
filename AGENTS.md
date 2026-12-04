@@ -20,3 +20,12 @@
 
 - Whenever you modify a Python file, update its header in the same change. Set `Date last modified` to the date of the change and review `Description` against the updated code. Revise the description if the file's purpose or behavior has changed.
 - Every Python function and method must have a Google-style docstring. Start with a short summary and add `Args:`, `Returns:` or `Yields:`, and `Raises:` sections where applicable.
+
+## Python quality checks
+
+- Before declaring a Python change complete, run Black and Pylint from the repository root in the project environment. Include any changed Python files in subdirectories. Fix any issues they report and rerun both until they pass.
+
+  ```bash
+  python -m black *.py
+  python -m pylint *.py
+  ```

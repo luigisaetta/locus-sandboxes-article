@@ -2,7 +2,7 @@
 Author: L. Saetta
 Date last modified: 2026-12-04
 License: MIT
-Description: Serve a Locus agent that uses OCI Sandboxes and an OCI or OpenAI model.
+Description: Serve a Locus agent using OCI Sandboxes and the model configured in .env.
 """
 
 # Start with python sandbox_agent_server.py.
@@ -10,29 +10,23 @@ Description: Serve a Locus agent that uses OCI Sandboxes and an OCI or OpenAI mo
 
 import asyncio
 import json
-import os
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 
-from dotenv import dotenv_values, load_dotenv
 from fastapi import Request, Response
 from fastapi.responses import JSONResponse
-from locus import Agent
+from locus.agent.agent import Agent
 from locus.core.events import LocusEvent, TerminateEvent
 from locus.models.native.openai import OpenAIModel
 from locus.models.providers.oci import OCIResponsesModel
 from locus.server import AgentServer
 from starlette.middleware.base import RequestResponseEndpoint
 
+import demo_config
 from sandbox_tools import SandboxSession
 
-ENV_FILE = Path(__file__).with_name(".env")
 INPUT_FILE = Path(__file__).with_name("data") / "numbers.txt"
-# "oci": the model runs on OCI Generative AI (OCI Responses API).
-# "openai": the model runs on OpenAI (OpenAI Responses API).
-# The sandbox always runs on OCI, whichever provider serves the model.
-PROVIDERS = ("oci", "openai")
 
 SYSTEM_PROMPT = """You analyze files using an OCI sandbox and the provided tools.
 For every request:
@@ -64,25 +58,11 @@ def load_configuration() -> dict[str, str]:
         SystemExit: If a required setting is missing or blank, or
             MODEL_PROVIDER is neither "oci" nor "openai".
     """
-    load_dotenv(ENV_FILE)
-    settings = {
-        name: os.getenv(name, "").strip() for name in ("PROJECT_ID", "MODEL_ID")
-    }
-    settings["REGION"] = (dotenv_values(ENV_FILE).get("REGION") or "").strip()
-    settings["MODEL_PROVIDER"] = os.getenv("MODEL_PROVIDER", "oci").strip().lower()
-    if settings["MODEL_PROVIDER"] not in PROVIDERS:
-        raise SystemExit("✗ MODEL_PROVIDER in .env must be 'oci' or 'openai'.")
-    required = list(settings)
-    missing = [name for name, value in settings.items() if not value]
-    if settings["MODEL_PROVIDER"] == "openai":
-        # Checked here but not stored: the OpenAI client reads it itself.
-        required.append("OPENAI_API_KEY")
-        if not os.getenv("OPENAI_API_KEY", "").strip():
-            missing.append("OPENAI_API_KEY")
-    if missing:
-        raise SystemExit(f"✗ Missing configuration in .env: {', '.join(missing)}")
-    for name in required:
+    settings = demo_config.load_configuration(require_model=True)
+    for name in settings:
         print(f"\033[32m✓\033[0m {name} is available.", flush=True)
+    if settings["MODEL_PROVIDER"] == "openai":
+        print("\033[32m✓\033[0m OPENAI_API_KEY is available.", flush=True)
     return settings
 
 
@@ -132,7 +112,7 @@ async def close_model(model: OCIResponsesModel | OpenAIModel) -> None:
     await close()
 
 
-class SandboxAnalysisAgent:
+class SandboxAnalysisAgent:  # pylint: disable=too-few-public-methods
     """Create an independent Locus Agent and sandbox lifecycle per HTTP run."""
 
     def __init__(

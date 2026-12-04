@@ -39,6 +39,7 @@ conda --version
 conda create --name locus-sandboxes python=3.11 pip
 conda activate locus-sandboxes
 python -m pip install -r requirements.txt
+python -m pip install -r requirements-dev.txt
 ```
 
 If `conda activate` is unavailable, initialize Conda for your shell following
@@ -49,6 +50,15 @@ Use `python -m pip` after activation so dependencies are installed into the
 selected Conda environment. `requirements.txt` includes `python-dotenv` and
 Locus with its `oci`, `oci-sandbox`, and `server` extras, including the OCI and
 HTTP server dependencies.
+
+`requirements-dev.txt` installs Black and Pylint in the same Conda environment.
+Run both from the repository root before finishing a Python change. Fix any
+reported issues and rerun the checks.
+
+```bash
+python -m black *.py
+python -m pylint *.py
+```
 
 The environment commands follow Conda's documentation for
 [creating environments](https://docs.conda.io/projects/conda/en/stable/commands/create.html)

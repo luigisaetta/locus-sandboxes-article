@@ -2,7 +2,7 @@
 Author: L. Saetta
 Date last modified: 2026-12-04
 License: MIT
-Description: Test configuration, both model providers, sandbox lifecycle, and HTTP output offline.
+Description: Test shared settings, model providers, sandbox lifecycle, and HTTP output offline.
 """
 
 # Run with python -m unittest -v test_demos.
@@ -20,6 +20,7 @@ from fastapi import Request
 from fastapi.responses import StreamingResponse
 from locus.testing import ScriptedModel, text, tool_call
 
+import demo_config
 import preflight
 import sandbox_agent_server
 import sandbox_basics
@@ -85,8 +86,8 @@ class SandboxTests(unittest.TestCase):
     def test_missing_configuration(self) -> None:
         """Reject missing and whitespace-only configuration before any OCI call."""
         with (
-            patch.object(sandbox_agent_server, "load_dotenv"),
-            patch.object(sandbox_agent_server, "dotenv_values", return_value={}),
+            patch.object(demo_config, "load_dotenv"),
+            patch.object(demo_config, "dotenv_values", return_value={}),
             patch.dict(os.environ, {"PROJECT_ID": " ", "MODEL_ID": ""}, clear=True),
             self.assertRaisesRegex(SystemExit, "PROJECT_ID, MODEL_ID"),
         ):
@@ -106,9 +107,7 @@ class SandboxTests(unittest.TestCase):
                 )
                 with (
                     patch.dict(os.environ, {"REGION": "shell-region"}, clear=True),
-                    patch.object(sandbox_basics, "ENV_FILE", env_file),
-                    patch.object(sandbox_agent_server, "ENV_FILE", env_file),
-                    patch.object(preflight, "ENV_FILE", env_file),
+                    patch.object(demo_config, "ENV_FILE", env_file),
                     patch.object(preflight, "ctx", preflight.Context()),
                 ):
                     with self.assertRaisesRegex(SystemExit, "REGION"):
@@ -140,8 +139,7 @@ class SandboxTests(unittest.TestCase):
                 )
                 with (
                     patch.dict(os.environ, extra_env, clear=True),
-                    patch.object(sandbox_agent_server, "ENV_FILE", env_file),
-                    patch.object(preflight, "ENV_FILE", env_file),
+                    patch.object(demo_config, "ENV_FILE", env_file),
                     patch.object(preflight, "ctx", preflight.Context()),
                 ):
                     preflight.check_env_file()
@@ -182,15 +180,15 @@ class SandboxTests(unittest.TestCase):
             )
             with (
                 patch.dict(os.environ, {"REGION": "shell-region"}, clear=True),
-                patch.object(sandbox_basics, "ENV_FILE", env_file),
-                patch.object(sandbox_agent_server, "ENV_FILE", env_file),
-                patch.object(preflight, "ENV_FILE", env_file),
+                patch.object(demo_config, "ENV_FILE", env_file),
                 patch.object(preflight, "ctx", preflight.Context()),
                 patch.object(
                     sandbox_basics.OCISandboxBackend, "create", return_value=backend
                 ) as create,
             ):
-                sandbox_basics.main()
+                # The direct demo only needs the project and region.
+                with patch.dict(os.environ, {"MODEL_ID": ""}):
+                    sandbox_basics.main()
                 self.assertEqual(create.call_args.kwargs["region"], TEST_REGION)
                 self.assertEqual(
                     sandbox_agent_server.load_configuration()["REGION"], TEST_REGION
@@ -309,7 +307,7 @@ class HttpAgentTests(unittest.IsolatedAsyncioTestCase):
         ):
             # Exhausting ScriptedModel raises after the first tool call.
             with self.assertRaises(AssertionError):
-                async for event in sandbox_agent_server.SandboxAnalysisAgent(
+                async for _ in sandbox_agent_server.SandboxAnalysisAgent(
                     "project", "model", region=TEST_REGION
                 ).run("Run demo."):
                     pass
@@ -331,7 +329,7 @@ class HttpAgentTests(unittest.IsolatedAsyncioTestCase):
                 "sandbox_tools.OCISandboxBackend.create", return_value=backend
             ) as create,
         ):
-            async for event in sandbox_agent_server.SandboxAnalysisAgent(
+            async for _ in sandbox_agent_server.SandboxAnalysisAgent(
                 "project", "gpt-test", region=TEST_REGION, provider="openai"
             ).run("Run demo."):
                 pass
@@ -348,11 +346,11 @@ class HttpAgentTests(unittest.IsolatedAsyncioTestCase):
     async def test_round_duration_and_preserve_streams(self) -> None:
         """Round a known fractional duration and leave event streams untouched."""
 
-        async def handler(request: Request) -> StreamingResponse:
+        async def handler(_request: Request) -> StreamingResponse:
             """Return a JSON response with a known duration for the middleware test.
 
             Args:
-                request: Incoming test request.
+                _request: Incoming test request.
 
             Returns:
                 A JSON body split into response chunks.
@@ -375,11 +373,11 @@ class HttpAgentTests(unittest.IsolatedAsyncioTestCase):
 
         stream = StreamingResponse(iter([b'data: {"duration_ms": 123.6}\n\n']))
 
-        async def stream_handler(request: Request) -> StreamingResponse:
+        async def stream_handler(_request: Request) -> StreamingResponse:
             """Return a prebuilt stream to verify the middleware does not consume it.
 
             Args:
-                request: Incoming test request.
+                _request: Incoming test request.
 
             Returns:
                 The original streaming response.

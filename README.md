@@ -140,9 +140,10 @@ output, the five tools, and how to change the data or the task.
 
 | Path | Contents |
 | --- | --- |
+| [`demo_config.py`](demo_config.py) | Reads `.env` and validates the settings needed by each demo. |
 | [`preflight.py`](preflight.py) | Checks prerequisites one at a time: Python, packages, `.env`, OCI profile, project, sandbox permissions, model. |
 | [`sandbox_basics.py`](sandbox_basics.py) | Demo 1: direct sandbox operations with a hand-written calculation script. |
-| [`sandbox_agent_server.py`](sandbox_agent_server.py) | Demo 2: configuration, model provider switch (`oci` or `openai`), agent lifecycle per request, `AgentServer`. |
+| [`sandbox_agent_server.py`](sandbox_agent_server.py) | Demo 2: model provider switch (`oci` or `openai`), agent lifecycle per request, `AgentServer`. |
 | [`sandbox_tools.py`](sandbox_tools.py) | `SandboxSession`: one sandbox per run, its operations exposed as Locus tools, `/workspace` path guard. |
 | [`data/numbers.txt`](data/numbers.txt) | The input uploaded to the sandbox in demo 2. Edit it freely. |
 | [`test_demos.py`](test_demos.py) | Offline tests: scripted model, mocked OCI backend, real Locus tool loop and HTTP server. |
@@ -160,6 +161,16 @@ python -m unittest -v test_demos
 They check that the sandbox is always deleted, including when the model
 fails or forgets to close it. They also check that the input values never
 leak into the prompt and that paths outside `/workspace` are rejected.
+
+## Formatting and linting
+
+The setup guides install Black and Pylint from [`requirements-dev.txt`](requirements-dev.txt).
+With your project environment active, format and lint the demo modules from the repository root:
+
+```bash
+python -m black *.py
+python -m pylint *.py
+```
 
 ## References
 
