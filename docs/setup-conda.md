@@ -1,6 +1,6 @@
 # Setup with Conda
 
-This guide prepares a local environment for both examples using Conda.
+This guide prepares a local environment for both demos using Conda.
 For uv, use the [alternative setup guide](setup-uv.md).
 
 ## 1. Prerequisites
@@ -14,13 +14,13 @@ You need:
 - An OCI tenancy with access to OCI Generative AI Sandboxes in Frankfurt
   (`eu-frankfurt-1`) and capacity to create a sandbox.
 - An OCI Generative AI project OCID for `PROJECT_ID`.
-- For example 2, access to a model supported by **OCI Responses** in Frankfurt
+- For demo 2, access to a model supported by **OCI Responses** in Frankfurt
   and its model ID. A model available through another transport or region
   is not sufficient.
 - An OCI user with API-key credentials and permissions to create, use, and
   delete sandboxes in that project, and to invoke the chosen model.
 - Network access to OCI endpoints and the Python package index; `curl` for
-  the HTTP examples.
+  the HTTP requests.
 
 The repository uses Python 3.11 or newer; this guide selects Python 3.11.
 Your OCI administrator may need to enable service access or configure the
@@ -54,7 +54,7 @@ and [managing Python](https://docs.conda.io/projects/conda/en/stable/user-guide/
 
 ## 3. Configure OCI authentication
 
-Both examples explicitly use the `DEFAULT` profile in `~/.oci/config`.
+Both demos explicitly use the `DEFAULT` profile in `~/.oci/config`.
 Register an API public key for your OCI user and keep the matching private
 key on your machine, following Oracle's
 [API-key setup](https://docs.oracle.com/en-us/iaas/Content/Identity/Tasks/managingcredentials.htm)
@@ -72,10 +72,10 @@ tenancy=ocid1.tenancy.oc1..YOUR_TENANCY_OCID
 region=eu-frankfurt-1
 ```
 
-This file lives outside the repository. The Python examples use Frankfurt
-explicitly for the sandbox and, in example 2, the model.
+This file lives outside the repository. The demos use Frankfurt
+explicitly for the sandbox and, in demo 2, the model.
 
-## 4. Configure the examples
+## 4. Configure the demos
 
 For a first-time setup, copy the template from the repository root:
 
@@ -92,8 +92,8 @@ MODEL_ID=your_oci_responses_model_id
 
 | Setting | Required for | Meaning |
 | --- | --- | --- |
-| `PROJECT_ID` | Both examples | Actual Generative AI project OCID used to create the sandbox. |
-| `MODEL_ID` | Example 2 | Raw OCI Responses model ID available to your tenancy in Frankfurt. |
+| `PROJECT_ID` | Both demos | Actual Generative AI project OCID used to create the sandbox. |
+| `MODEL_ID` | Demo 2 | Raw OCI Responses model ID available to your tenancy in Frankfurt. |
 | `LOCUS_SERVER_API_KEY` | Optional | Bearer token required by the HTTP server when set. |
 
 Replace the sample values. Pass the raw model ID to `MODEL_ID`, without
@@ -113,32 +113,37 @@ before starting it:
 LOCUS_SERVER_API_KEY=your_chosen_server_token
 ```
 
-Then add `-H 'Authorization: Bearer YOUR_SERVER_API_KEY'` to the README's
-`/invoke` and `/stream` requests, replacing the placeholder with your token.
+Then add `-H 'Authorization: Bearer YOUR_SERVER_API_KEY'` to the
+[`/invoke` and `/stream` requests](sandbox-agent-server.md#usage), replacing the placeholder with your token.
 
-## 5. Verify the local environment
+## 5. Run the preflight check
 
 With the environment activated, run:
 
 ```bash
-python --version
-python -c "import example01, example02; print('Example imports OK')"
-python -m unittest -v test_examples
+python preflight.py
 ```
 
-These checks import the SDK and run offline tests with simulated model and
-sandbox calls. They do not create OCI resources or verify remote permissions.
-The first live run checks access to the actual OCI services.
+It checks every prerequisite one at a time: the Python version, packages,
+`.env`, the `DEFAULT` profile and its key, port 8000, OCI authentication,
+the Generative AI project, sandbox permissions, and finally one short call
+to `MODEL_ID` through OCI Responses. Each item gets a green ✓ or a red ✗
+with a hint. It never creates a sandbox. Use `--skip-model` to avoid the
+model call, or `--offline` to run only the local checks. See the
+[preflight guide](preflight.md) for the full list and common fixes.
 
-If imports fail, reactivate the environment and repeat the dependency
-installation from step 2. If a live request fails with an authentication or
-permission error, check the `DEFAULT` profile and OCI access. If model
-invocation fails, verify that `MODEL_ID` supports OCI Responses in Frankfurt.
+You can also run the offline test suite. It uses a scripted model and a
+mocked sandbox, so it needs no OCI access:
 
-## 6. Run the examples
+```bash
+python -m unittest -v test_demos
+```
 
-Continue with [example 1](../README.md#example-1-direct-sandbox-operations)
-or [example 2 and its HTTP requests](../README.md#example-2-a-sandbox-analysis-agent-over-http).
+## 6. Run the demos
+
+- [Demo 1: `sandbox_basics.py`](sandbox-basics.md): direct sandbox operations, no LLM.
+- [Demo 2: `sandbox_agent_server.py`](sandbox-agent-server.md): the agent as an HTTP service.
+
 Run the Python commands in the activated environment. In a new terminal,
 reactivate it with:
 

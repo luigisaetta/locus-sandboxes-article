@@ -1,6 +1,6 @@
 """Serve a Locus sandbox analysis agent over HTTP using OCI Responses.
 
-Run: python example02.py
+Run: python sandbox_agent_server.py
 Invoke: POST http://127.0.0.1:8000/invoke with {"prompt": "Run the demo."}
 """
 
@@ -139,7 +139,7 @@ def create_server(settings: dict[str, str]) -> AgentServer:
     server = AgentServer(
         agent=SandboxAnalysisAgent(settings["PROJECT_ID"], settings["MODEL_ID"]),
         title="Locus Sandbox Analysis Agent",
-        description="Analyze the example01 files with OCI Responses and sandbox tools.",
+        description="Analyze a local input file with OCI Responses and sandbox tools.",
         allow_unauthenticated=True,  # Local demo; optionally set LOCUS_SERVER_API_KEY.
     )
     server.app.middleware("http")(round_invocation_duration)

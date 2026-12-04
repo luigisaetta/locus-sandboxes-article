@@ -8,8 +8,8 @@ from dotenv import load_dotenv
 from locus.harness import OCISandboxBackend
 
 REGION = "eu-frankfurt-1"
-# this is the code executed in the sandbox
-# in this demo (exampl01) no LLM, so it is not generated
+# The script executed inside the sandbox.
+# No LLM in this demo: the script is written by hand, not generated.
 CALCULATION_SCRIPT = """\
 from pathlib import Path
 

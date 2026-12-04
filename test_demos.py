@@ -1,6 +1,6 @@
 """Offline regression tests for sandbox lifecycle and HTTP output.
 
-Run with: python -m unittest -v test_examples
+Run with: python -m unittest -v test_demos
 """
 
 import json
@@ -14,8 +14,8 @@ from fastapi import Request
 from fastapi.responses import StreamingResponse
 from locus.testing import ScriptedModel, text, tool_call
 
-import example01
-import example02
+import sandbox_basics
+import sandbox_agent_server
 from sandbox_tools import SandboxSession
 
 
@@ -66,11 +66,11 @@ class SandboxTests(unittest.TestCase):
     def test_missing_configuration(self) -> None:
         """Reject missing and whitespace-only configuration before any OCI call."""
         with (
-            patch.object(example02, "load_dotenv"),
+            patch.object(sandbox_agent_server, "load_dotenv"),
             patch.dict(os.environ, {"PROJECT_ID": " ", "MODEL_ID": ""}, clear=True),
             self.assertRaisesRegex(SystemExit, "PROJECT_ID, MODEL_ID"),
         ):
-            example02.load_configuration()
+            sandbox_agent_server.load_configuration()
 
 
 class HttpAgentTests(unittest.IsolatedAsyncioTestCase):
@@ -100,7 +100,7 @@ class HttpAgentTests(unittest.IsolatedAsyncioTestCase):
                         "upload_file",
                         arguments={
                             "path": "/workspace/calculate.py",
-                            "content": example01.CALCULATION_SCRIPT,
+                            "content": sandbox_basics.CALCULATION_SCRIPT,
                         },
                     ),
                     tool_call("run_command", command="python3 /workspace/calculate.py"),
@@ -111,14 +111,14 @@ class HttpAgentTests(unittest.IsolatedAsyncioTestCase):
                 model = ClosableModel(turns)
                 with (
                     patch.object(
-                        example02, "OCIResponsesModel", return_value=model
+                        sandbox_agent_server, "OCIResponsesModel", return_value=model
                     ) as factory,
                     patch(
                         "sandbox_tools.OCISandboxBackend.create", return_value=backend
                     ),
                     patch.dict(os.environ, {"LOCUS_SERVER_API_KEY": ""}),
                 ):
-                    server = example02.create_server(
+                    server = sandbox_agent_server.create_server(
                         {"PROJECT_ID": "test-project", "MODEL_ID": "test-model"}
                     )
                     async with httpx.AsyncClient(
@@ -141,7 +141,7 @@ class HttpAgentTests(unittest.IsolatedAsyncioTestCase):
                     )
                     backend.write_bytes.assert_any_call(
                         "/workspace/calculate.py",
-                        example01.CALCULATION_SCRIPT.encode("utf-8"),
+                        sandbox_basics.CALCULATION_SCRIPT.encode("utf-8"),
                     )
                     backend.close.assert_called_once()
                     self.assertTrue(model.closed)
@@ -167,12 +167,12 @@ class HttpAgentTests(unittest.IsolatedAsyncioTestCase):
         model = ClosableModel([tool_call("create_sandbox")])
         backend = Mock(sandbox_id="test-sandbox")
         with (
-            patch.object(example02, "OCIResponsesModel", return_value=model),
+            patch.object(sandbox_agent_server, "OCIResponsesModel", return_value=model),
             patch("sandbox_tools.OCISandboxBackend.create", return_value=backend),
         ):
             # Exhausting ScriptedModel raises after the first tool call.
             with self.assertRaises(AssertionError):
-                async for event in example02.SandboxAnalysisAgent(
+                async for event in sandbox_agent_server.SandboxAnalysisAgent(
                     "project", "model"
                 ).run("Run demo."):
                     pass
@@ -200,7 +200,9 @@ class HttpAgentTests(unittest.IsolatedAsyncioTestCase):
         request = Request(
             {"type": "http", "path": "/invoke", "method": "POST", "headers": []}
         )
-        response = await example02.round_invocation_duration(request, handler)
+        response = await sandbox_agent_server.round_invocation_duration(
+            request, handler
+        )
         self.assertEqual(json.loads(response.body)["duration_ms"], 124)
         self.assertEqual(response.headers["X-Test"], "preserved")
         self.assertEqual(int(response.headers["content-length"]), len(response.body))
@@ -221,7 +223,9 @@ class HttpAgentTests(unittest.IsolatedAsyncioTestCase):
         request = Request(
             {"type": "http", "path": "/stream", "method": "POST", "headers": []}
         )
-        response = await example02.round_invocation_duration(request, stream_handler)
+        response = await sandbox_agent_server.round_invocation_duration(
+            request, stream_handler
+        )
         self.assertIs(response, stream)
 
 
