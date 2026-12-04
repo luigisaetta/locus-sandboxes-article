@@ -109,14 +109,14 @@ PROJECT_ID=ocid1.generativeaiproject.oc1...
 
 ```dotenv
 MODEL_PROVIDER=oci
-MODEL_ID=your_oci_responses_model_id
+MODEL_ID=openai.gpt-oss-120b
 ```
 
 **Demo 2, option B: model on OpenAI.**
 
 ```dotenv
 MODEL_PROVIDER=openai
-MODEL_ID=your_openai_model_id
+MODEL_ID=gpt-6.1-sol
 OPENAI_API_KEY=your_openai_api_key
 ```
 
@@ -125,11 +125,13 @@ OPENAI_API_KEY=your_openai_api_key
 | `REGION` | Both demos | OCI region that hosts the Generative AI project and the sandbox. |
 | `PROJECT_ID` | Both demos | Generative AI project OCID used to create the sandbox. |
 | `MODEL_PROVIDER` | Demo 2 | `oci` (default) or `openai`: who serves the model. |
-| `MODEL_ID` | Demo 2 | Raw model ID for that provider, without the Locus `oci:` or `openai:` prefix. |
+| `MODEL_ID` | Demo 2 | Copy the ID for your provider. Keep the `openai.` part of the OCI ID and omit Locus prefixes (`oci:` or `openai:`). |
 | `OPENAI_API_KEY` | Demo 2, `openai` only | OpenAI API key. Never printed by the demos. |
 | `LOCUS_SERVER_API_KEY` | Optional | Bearer token required by the HTTP server when set. |
 
-Replace the sample values. With `oci`, authentication uses your OCI profile
+Set your project OCID and, for direct OpenAI, your API key. The OCI model
+example is available through OCI Responses in the Frankfurt region shown
+above. With `oci`, authentication uses your OCI profile
 for both the sandbox and the model, and no OpenAI key is needed. With
 `openai`, the sandbox still uses your OCI profile and the model uses
 `OPENAI_API_KEY`. In that case, prompts and tool results, including the

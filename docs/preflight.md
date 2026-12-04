@@ -37,7 +37,7 @@ you can chain it: `python preflight.py && python sandbox_basics.py`.
 | 6 | `REGION` | `.env` provides a nonblank target OCI region. |
 | 7 | `PROJECT_ID` | It is set, is not the placeholder, and looks like `ocid1.generativeaiproject...`. |
 | 8 | `MODEL_PROVIDER` | It is `oci` or `openai`. If it is missing, `oci` is used. |
-| 9 | `MODEL_ID` | It is set, is not the placeholder, and has no `oci:` or `openai:` prefix. |
+| 9 | `MODEL_ID` | It is set to a model ID such as `openai.gpt-oss-120b` for OCI or `gpt-6.1-sol` for OpenAI. The check rejects placeholders and Locus prefixes (`oci:` or `openai:`). |
 | 10 | `OPENAI_API_KEY` | With `openai`: it is set and is not the placeholder. With `oci`: shown as *not needed*. |
 | 11 | OCI profile `[DEFAULT]` | `~/.oci/config` has a valid `DEFAULT` profile and its `key_file` exists. |
 | 12 | Agent input file | `data/numbers.txt` holds one integer per line. |

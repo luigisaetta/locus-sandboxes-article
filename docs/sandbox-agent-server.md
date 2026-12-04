@@ -167,11 +167,12 @@ tenancy.
 REGION=eu-frankfurt-1
 PROJECT_ID=ocid1.generativeaiproject.oc1.eu-frankfurt-1....
 MODEL_PROVIDER=oci
-MODEL_ID=your_oci_responses_model_id
+MODEL_ID=openai.gpt-oss-120b
 ```
 
-- `MODEL_ID` is the raw ID of a model that OCI Responses serves in `REGION`,
-  without the Locus `oci:` prefix.
+- Copy the full OCI model ID, including `openai.`, and omit the Locus
+  `oci:` prefix. Oracle documents `openai.gpt-oss-120b` for OCI Responses
+  in Frankfurt. [OCI model and region availability](https://docs.oracle.com/en-us/iaas/Content/generative-ai/routing-profile-tutorial.htm)
 - Authentication uses the `DEFAULT` profile in `~/.oci/config`, the same
   profile the sandbox uses. You don't need an OpenAI key.
 - If you leave out `MODEL_PROVIDER`, it defaults to `oci`.
@@ -185,12 +186,12 @@ The model runs directly on OpenAI. The sandbox still runs on OCI, so
 REGION=eu-frankfurt-1
 PROJECT_ID=ocid1.generativeaiproject.oc1.eu-frankfurt-1....
 MODEL_PROVIDER=openai
-MODEL_ID=your_openai_model_id
+MODEL_ID=gpt-6.1-sol
 OPENAI_API_KEY=your_openai_api_key
 ```
 
-- `MODEL_ID` is an OpenAI model name that supports tool calling and the
-  Responses API, without the Locus `openai:` prefix.
+- Use `gpt-6.1-sol` exactly as shown. This OpenAI API model ID supports
+  tool calling through Responses. [OpenAI model documentation](https://developers.openai.com/api/docs/models/gpt-6.1-sol)
 - `OPENAI_API_KEY` is read by the OpenAI client from the environment or
   from `.env`. The demo never prints it. `.env` is ignored by Git.
 - **Data flow.** The system prompt, the request and every tool result,
@@ -221,7 +222,7 @@ in cleanup.
 | `REGION` | `.env` | required (sandbox, and the model with `oci`) |
 | `PROJECT_ID` | `.env` | required (sandbox, and the model with `oci`) |
 | `MODEL_PROVIDER` | `.env` | `oci` |
-| `MODEL_ID` | `.env` | required, in the chosen provider's naming |
+| `MODEL_ID` | `.env` | required, e.g. `openai.gpt-oss-120b` for OCI or `gpt-6.1-sol` for OpenAI |
 | `OPENAI_API_KEY` | `.env` | required only with `MODEL_PROVIDER=openai` |
 | `LOCUS_SERVER_API_KEY` | `.env` | unset: no token needed on localhost |
 | OCI profile | Code | `DEFAULT` |

@@ -52,14 +52,15 @@ its own Python script there.
 The code runs locally and the sandbox always runs in your OCI tenancy.
 The model, which only matters for demo 2, runs on the provider you choose:
 
-| `MODEL_PROVIDER` | Where the model runs | Credentials | Extra settings |
+| `MODEL_PROVIDER` | `MODEL_ID` example | Where the model runs | Model credentials |
 | --- | --- | --- | --- |
-| `oci` *(default)* | OCI Generative AI, in `REGION` | OCI profile `DEFAULT` | none |
-| `openai` | OpenAI, directly | `OPENAI_API_KEY` | none |
+| `oci` *(default)* | `openai.gpt-oss-120b` | OCI Generative AI, in `REGION` | OCI profile `DEFAULT` |
+| `openai` | `gpt-6.1-sol` | OpenAI, directly | `OPENAI_API_KEY` |
 
-Switching provider means changing two lines in `.env`, `MODEL_PROVIDER` and
-`MODEL_ID`. The agent, its tools and the sandbox code stay the same. See
-[Choosing the model provider](docs/sandbox-agent-server.md#choosing-the-model-provider).
+Set one `MODEL_PROVIDER` and `MODEL_ID` pair in `.env`. Copy the model ID
+exactly as shown. The `openai.` part belongs to the OCI model ID. Omit Locus
+prefixes such as `oci:` and `openai:`. See the full
+[configuration examples](docs/sandbox-agent-server.md#choosing-the-model-provider).
 
 ## What Locus does for you
 
