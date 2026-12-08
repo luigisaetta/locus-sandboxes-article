@@ -1,9 +1,9 @@
 # Give your agent a computer: OCI Locus + OCI Sandboxes
 
-> A language model will total an expense report it has never read.
-> Give it a disposable Linux machine and it can do better: open the file,
-> write the code, run it, and hand you the output as evidence.
-> Then the machine is gone.
+> Give an agent a CSV of expenses and ask it to calculate the totals.
+> In a temporary Linux sandbox, the agent opens the file and writes and runs
+> a Python script to compute the totals. It downloads the summary as a CSV
+> and deletes the sandbox.
 
 This repository is the companion code for an article about two things:
 
@@ -141,7 +141,14 @@ python sandbox_agent_server.py
 Then, in a second terminal:
 
 ```bash
-curl -sS http://127.0.0.1:8000/invoke -H 'Content-Type: application/json' -d '{"prompt":"Summarize the expenses in /workspace/expenses.csv: total per category, the overall total, and the largest single expense. Save the totals per category as /workspace/summary.csv and download it."}'
+# -N disables curl's output buffering so each Server-Sent Event appears as it arrives.
+# The JSON data: lines show the agent's tool calls and results as it opens the
+# sandbox, analyzes the expenses and downloads the report to output/summary.csv.
+# The stream also carries the agent's answer and ends with data: [DONE].
+curl -sS -N http://127.0.0.1:8000/stream \
+  -H 'Content-Type: application/json' \
+  -H 'Accept: text/event-stream' \
+  -d '{"prompt":"Summarize the expenses in /workspace/expenses.csv: total per category, the overall total, and the largest single expense. Save the totals per category as /workspace/summary.csv and download it."}'
 ```
 
 → [Demo 2 guide](docs/sandbox-agent-server.md): JSON and streaming
