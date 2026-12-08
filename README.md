@@ -1,5 +1,7 @@
 # Give your agent a computer: OCI Locus + OCI Sandboxes
 
+![An expense CSV passes through a Linux sandbox and emerges as a summary report](images/oci-sandbox-hero.png)
+
 > Give an agent a CSV of expenses and ask it to calculate the totals.
 > In a temporary Linux sandbox, the agent opens the file and writes and runs
 > a Python script to compute the totals. It downloads the summary as a CSV
